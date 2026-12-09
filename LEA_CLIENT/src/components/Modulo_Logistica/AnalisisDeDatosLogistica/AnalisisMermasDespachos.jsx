@@ -1,26 +1,27 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, Fragment } from 'react';
 import axios from 'axios';
 import {
   Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, IconButton,
   List, ListItemButton, ListItemText, Paper, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination,
   TableRow, TextField, Tooltip, Typography
 } from '@mui/material';
+
 import AnalyticsOutlinedIcon from '@mui/icons-material/AnalyticsOutlined';
-import RefreshOutlinedIcon from '@mui/icons-material/RefreshOutlined';
 import FilterAltOutlinedIcon from '@mui/icons-material/FilterAltOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined';
 import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
 import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded';
 import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded';
-import TableViewOutlinedIcon from '@mui/icons-material/TableViewOutlined';
 import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined';
+import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
+
 import ModalDiagnosticoMermas from './Utils_AnalisisDeDatosLogistica/ModalAnalisisMermas';
+
 const API = 'https://ambiocomserver.onrender.com/api/despacho-alcoholes/rango';
+
 const NAVY = '#23345c';
 
-// Cada comparación conserva el mismo tono a través de sus cuatro columnas.
-// Los fondos se aplican a TODAS las celdas del bloque, no solo al encabezado.
 const COMPARISON_COLORS = {
   fv: { title: '#e9f1fc', header: '#f1f6fd', row: '#f8fbff', alternate: '#f5f9ff', hover: '#eaf3fe', total: '#e5effb', border: '#adc6e5', text: '#365d88' },
   gv: { title: '#eaf4ef', header: '#f2f8f4', row: '#f9fcfa', alternate: '#f5faf7', hover: '#ebf6ef', total: '#e7f3ec', border: '#aecfbd', text: '#346b52' },
@@ -68,10 +69,7 @@ function EstadoVehiculoChip({ estado }) {
   </Tooltip>;
 }
 const getDate = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-// Rango inicial automático (fechas del calendario local):
-// Días 1, 2 y 3: mes anterior completo + días transcurridos del mes actual.
-// Desde el día 4: solamente los días transcurridos del mes actual.
-// Los campos Desde/Hasta siguen siendo editables para consultas manuales.
+
 const initialRange = () => {
   const hoy = new Date();
   const primerMes = new Date(
@@ -90,21 +88,59 @@ const signed = (n, d = 2) => n == null || !Number.isFinite(n) ? '—' : `${n > 0
 const pct = n => n == null ? '—' : `${signed(n, 3)} %`;
 const text = v => String(v ?? '').trim();
 const norm = v => text(v).toLocaleUpperCase('es-CO');
-function number(v) {
-  if (v == null || typeof v === 'boolean')
+function number(v, isDensity = false) {
+  if (typeof v === 'number')
+    return Number.isFinite(v) ? v : null;
+
+  if (typeof v !== 'string')
     return null;
-  let s = text(v).replace(/\s/g, '');
-  if (!s || /^(null|undefined|nan)$/i.test(s))
+
+  let s = v.trim();
+
+  if (!s)
     return null;
-  if (s.includes(',') && s.includes('.'))
-    s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
-  else if (s.includes(','))
+
+  // Formato colombiano: 40.000,50
+  if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(s)) {
+    s = s.replace(/\./g, '').replace(',', '.');
+  }
+
+  // Formato internacional: 40,000.50
+  else if (/^-?\d{1,3}(,\d{3})+\.\d+$/.test(s)) {
+    s = s.replace(/,/g, '');
+  }
+
+  // Miles con múltiples separadores.
+  else if (/^-?\d{1,3}(\.\d{3}){2,}$/.test(s)) {
+    s = s.replace(/\./g, '');
+  }
+
+  else if (/^-?\d{1,3}(,\d{3}){2,}$/.test(s)) {
+    s = s.replace(/,/g, '');
+  }
+
+  // Valores ambiguos en masas y volúmenes.
+  else if (
+    !isDensity &&
+    /^-?[1-9]\d{0,2}[.,]\d{3}$/.test(s)
+  ) {
+    return null;
+  }
+
+  // Número decimal sin separadores de miles.
+  else if (/^-?\d+([.,]\d+)?$/.test(s)) {
     s = s.replace(',', '.');
-  if (!/^-?\d+(?:\.\d+)?$/.test(s))
+  }
+
+  else {
     return null;
+  }
+
   const n = Number(s);
+
   return Number.isFinite(n) ? n : null;
 }
+
 const positive = v => { const n = number(v); return n != null && n > 0 ? n : null; };
 const IDENT = [
   ['estado', 'Estado vehículo'], ['fecha', 'Fecha'], ['tiquete', 'Tiquete'], ['factura', 'Remisión / factura'],
@@ -119,24 +155,38 @@ const BASES = [
   ['cliL', 'Recibido cliente', 'L'], ['cliKg', 'Peso cliente*', 'kg']
 ];
 const PAIRS = [
-  { key: 'fv', label: 'Flujómetro − facturado', a: 'facL', b: 'fluL', unit: 'L', group: 'Comercial' },
   { key: 'gv', label: 'Gravimétrico báscula − facturado', a: 'facL', b: 'graL', unit: 'L', group: 'Comercial' },
+  { key: 'fv', label: 'Flujómetro − facturado', a: 'facL', b: 'fluL', unit: 'L', group: 'Comercial' },
   { key: 'gff', label: 'Gravimétrico flujómetro − facturado', a: 'facL', b: 'graFluL', unit: 'L', group: 'Comercial' },
+  { key: 'fb', label: 'Báscula − flujómetro', a: 'fluKg', b: 'basKg', unit: 'kg', group: 'Instrumentos' },
   { key: 'fg', label: 'Gravimétrico báscula − flujómetro volumen', a: 'fluL', b: 'graL', unit: 'L', group: 'Instrumentos' },
   { key: 'fgf', label: 'Gravimétrico flujómetro − flujómetro volumen', a: 'fluL', b: 'graFluL', unit: 'L', group: 'Instrumentos' },
   { key: 'gg', label: 'Gravimétrico báscula − gravimétrico flujómetro', a: 'graFluL', b: 'graL', unit: 'L', group: 'Instrumentos' },
-  { key: 'fb', label: 'Báscula − flujómetro', a: 'fluKg', b: 'basKg', unit: 'kg', group: 'Instrumentos' },
-  { key: 'fc', label: 'Cliente − flujómetro', a: 'fluL', b: 'cliL', unit: 'L', group: 'Destino' },
+  { key: 'vc', label: 'Cliente − facturado', a: 'facL', b: 'cliL', unit: 'L', group: 'Destino' },
   { key: 'gc', label: 'Cliente − gravimétrico báscula', a: 'graL', b: 'cliL', unit: 'L', group: 'Destino' },
+  { key: 'fc', label: 'Cliente − flujómetro', a: 'fluL', b: 'cliL', unit: 'L', group: 'Destino' },
   { key: 'gfc', label: 'Cliente − gravimétrico flujómetro', a: 'graFluL', b: 'cliL', unit: 'L', group: 'Destino' },
-  { key: 'vc', label: 'Cliente − facturado', a: 'facL', b: 'cliL', unit: 'L', group: 'Comercial' },
   { key: 'bc', label: 'Cliente − báscula origen', a: 'basKg', b: 'cliKg', unit: 'kg', group: 'Destino' }
 ];
 function convert(row, index, allowClientKg) {
+
   const l = row?.lecturas || {};
+
   const basKg = positive(l.peso_neto_bascula_ambiocom);
   const fluKg = positive(l.peso_neto_contador_ambiocom);
-  const density = positive(l.densidadlab_alcohol_tanque);
+
+  const densityValue = number(
+    l.densidadlab_alcohol_tanque,
+    true
+  );
+
+  const density =
+    densityValue != null &&
+      densityValue >= 0.70 &&
+      densityValue <= 1.05
+      ? densityValue
+      : null;
+
   return {
     id: String(row?._id || `${row?.fecha || 'sin-fecha'}-${index}`),
     ident: {
@@ -154,10 +204,28 @@ function convert(row, index, allowClientKg) {
     }
   };
 }
+
+const validMeasurement = n => Number.isFinite(n) && n > 0;
+
 function compare(row, p) {
-  const a = row.v[p.a], b = row.v[p.b];
-  return a > 0 && b > 0 ? { a, b, diff: b - a, pct: (b - a) / a * 100 } : null;
+
+  const a = row.v[p.a];
+  const b = row.v[p.b];
+
+  if (!validMeasurement(a) || !validMeasurement(b))
+    return null;
+
+  const diff = b - a;
+
+  return {
+    a,
+    b,
+    diff,
+    pct: diff * 100 / a
+  };
+
 }
+
 const EMPTY = '__SIN_DATO__';
 const keyOf = v => v == null || text(v) === '' ? EMPTY : String(v);
 function csvExport(rows, pairs) {
@@ -183,7 +251,14 @@ function csvExport(rows, pairs) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 const cellSx = { fontSize: 11.5, px: 1, py: .65, whiteSpace: 'nowrap', borderRight: '1px solid #eef1f5', fontVariantNumeric: 'tabular-nums' };
-const headSx = { ...cellSx, fontSize: 11, fontWeight: 750, color: '#344563', bgcolor: '#f4f7fb', height: 40 };
+const headSx = {
+  ...cellSx,
+  fontSize: 11,
+  fontWeight: 750,
+  color: NAVY,
+  bgcolor: '#e8eef7',
+  height: 40
+};
 
 function Header({ label, filterKey, selected, options, onApply, sort, sortDirection, onSort, numeric = false, comparisonTone = null, groupStart = false }) {
 
@@ -343,7 +418,9 @@ function Header({ label, filterKey, selected, options, onApply, sort, sortDirect
     </Popover>
   </TableCell>;
 }
-export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false, volumenDespacharEsFacturado = false }) {
+
+export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false }) {
+
   const [start] = useState(initialRange);
   const [desde, setDesde] = useState(start.desde), [hasta, setHasta] = useState(start.hasta);
   const [request, setRequest] = useState(start), [version, setVersion] = useState(0);
@@ -525,9 +602,19 @@ export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false
       const sumA = valid.reduce((sum, item) => sum + item.a, 0);
       const sumB = valid.reduce((sum, item) => sum + item.b, 0);
       const diff = sumB - sumA;
-      const onlyA = filtered.filter(r => r.v[p.a] > 0 && !(r.v[p.b] > 0)).length;
-      const onlyB = filtered.filter(r => !(r.v[p.a] > 0) && r.v[p.b] > 0).length;
+      const positiveDiff = valid.reduce(
+        (sum, item) => sum + Math.max(0, item.diff), 0
+      );
+
+      const negativeDiff = valid.reduce(
+        (sum, item) => sum + Math.min(0, item.diff), 0
+      );
+
+      const absoluteDiff = positiveDiff - negativeDiff;
+      const onlyA = filtered.filter(r => validMeasurement(r.v[p.a]) && !validMeasurement(r.v[p.b])).length;
+      const onlyB = filtered.filter(r => !validMeasurement(r.v[p.a]) && validMeasurement(r.v[p.b])).length;
       const neither = filtered.length - valid.length - onlyA - onlyB;
+
       return [p.key, {
         count: valid.length,
         missing: filtered.length - valid.length,
@@ -537,10 +624,163 @@ export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false
         sumA,
         sumB,
         diff,
+        positiveDiff,
+        negativeDiff,
+        absoluteDiff,
         pct: sumA > 0 ? (diff / sumA) * 100 : null
       }];
     })
   ), [filtered, pairs]);
+
+
+  const executiveSummary = useMemo(() => [
+    {
+      key: 'despachos',
+      label: 'Despachos encontrados',
+      value: fmt(filtered.length, 0),
+      unit: 'registros',
+      tone: {
+        bg: '#eef4ff',
+        border: '#c9d8f2',
+        value: NAVY,
+        label: '#51627d'
+      }
+    },
+    {
+      key: 'facturado',
+      label: 'Volumen facturado',
+      value: rawTotals.facL?.count ? fmt(rawTotals.facL.value, 2) : '—',
+      unit: 'L',
+      tone: {
+        bg: '#edf7f0',
+        border: '#c8e2d0',
+        value: '#1f6a43',
+        label: '#4b6354'
+      }
+    },
+    {
+      key: 'flujometro',
+      label: 'Volumen flujómetro',
+      value: rawTotals.fluL?.count ? fmt(rawTotals.fluL.value, 2) : '—',
+      unit: 'L',
+      tone: {
+        bg: '#eef7fb',
+        border: '#c7dfe9',
+        value: '#2f6176',
+        label: '#51646d'
+      }
+    },
+    {
+      key: 'pesoFlujometro',
+      label: 'Peso flujómetro',
+      value: rawTotals.fluKg?.count
+        ? fmt(rawTotals.fluKg.value, 2)
+        : '—',
+      unit: 'kg',
+      tone: {
+        bg: '#eef7fb',
+        border: '#c7dfe9',
+        value: '#2f6176',
+        label: '#51646d'
+      }
+    },
+    {
+      key: 'bascula',
+      label: 'Peso báscula',
+      value: rawTotals.basKg?.count ? fmt(rawTotals.basKg.value, 2) : '—',
+      unit: 'kg',
+      tone: {
+        bg: '#f8f3ea',
+        border: '#e4d6b8',
+        value: '#7b5a2b',
+        label: '#6c6456'
+      }
+    },
+    {
+      key: 'diffBasculaFlujometro',
+      label: 'Diff báscula - flujómetro',
+      value: pairAudit.fb?.count
+        ? signed(pairAudit.fb.diff, 2)
+        : '—',
+      unit: 'kg',
+      tone: {
+        bg: pairAudit.fb?.diff < 0
+          ? '#fff4e5'
+          : pairAudit.fb?.diff > 0
+            ? '#eaf2ff'
+            : '#f2f4f7',
+
+        border: pairAudit.fb?.diff < 0
+          ? '#e8c994'
+          : pairAudit.fb?.diff > 0
+            ? '#b9cfee'
+            : '#d0d5dd',
+
+        value: pairAudit.fb?.diff < 0
+          ? '#b54708'
+          : pairAudit.fb?.diff > 0
+            ? '#175cd3'
+            : '#475467',
+
+        label: '#475467'
+      }
+    },
+    {
+      key: 'gravimetrico',
+      label: 'Volumen gravimétrico',
+      value: rawTotals.graL?.count ? fmt(rawTotals.graL.value, 2) : '—',
+      unit: 'L',
+      tone: {
+        bg: '#f2eefb',
+        border: '#d6c9ef',
+        value: '#5f4b8b',
+        label: '#645c78'
+      }
+    },
+    {
+      key: 'cliente',
+      label: 'Volumen reportado por cliente',
+      value: rawTotals.cliL?.count
+        ? fmt(rawTotals.cliL.value, 2)
+        : '—',
+      unit: 'L',
+      tone: {
+        bg: '#e8f5f2',
+        border: '#b5dcd2',
+        value: '#146b60',
+        label: '#426b65'
+      }
+    },
+    {
+      key: 'diffClienteFacturado',
+      label: 'Diff cliente - facturado',
+      value: pairAudit.vc?.count
+        ? signed(pairAudit.vc.diff, 2)
+        : '—',
+      unit: 'L',
+      tone: {
+        bg: pairAudit.vc?.diff < 0
+          ? '#fef2f2'
+          : pairAudit.vc?.diff > 0
+            ? '#edf7f0'
+            : '#f2f4f7',
+
+        border: pairAudit.vc?.diff < 0
+          ? '#fecaca'
+          : pairAudit.vc?.diff > 0
+            ? '#b7dfc5'
+            : '#d0d5dd',
+
+        value: pairAudit.vc?.diff < 0
+          ? '#b42318'
+          : pairAudit.vc?.diff > 0
+            ? '#067647'
+            : '#475467',
+
+        label: '#475467'
+      }
+    }
+  ], [filtered.length, rawTotals, pairAudit]);
 
   const totals = useMemo(() => {
     const out = {};
@@ -591,10 +831,10 @@ export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false
           </Box>
           <Box>
             <Typography sx={{ fontSize: 17, color: NAVY, fontWeight: 850, lineHeight: 1.2 }}>
-              Análisis de mermas
+              Análisis integral de despachos
             </Typography>
             <Typography sx={{ fontSize: 10.5, color: 'text.secondary' }}>
-              Conciliación y diferencias por despacho
+              Ventas · control metrológico · entregas al cliente
             </Typography>
           </Box>
         </Stack>
@@ -617,37 +857,292 @@ export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false
             onChange={e => setHasta(e.target.value)}
             sx={{ width: 145 }}
           />
-          <Button
-            variant="contained"
-            size="small"
-            disabled={invalidDate || loading}
-            startIcon={loading ? <CircularProgress size={15} color="inherit" /> : <RefreshOutlinedIcon />}
-            onClick={() => { setRequest({ desde, hasta }); setVersion(v => v + 1); }}
-            sx={{ height: 36 }}
-          >Consultar</Button>
-          <Tooltip title="Gráficas para diagnosticar desviaciones, cobertura y casos atípicos">
+          <Tooltip title="Consultar despachos" arrow>
             <span>
-              <Button
-                variant="outlined"
+              <IconButton
                 size="small"
-                disabled={!filtered.length}
-                startIcon={<InsightsOutlinedIcon />}
-                onClick={() => setDiagnosticoOpen(true)}
-                sx={{ height: 36, fontWeight: 750, borderColor: '#b9cce4', color: NAVY, whiteSpace: 'nowrap' }}
-              >Análisis</Button>
+                aria-label="Consultar despachos"
+                disabled={invalidDate || loading}
+                onClick={() => {
+                  setRequest({ desde, hasta });
+                  setVersion(v => v + 1);
+                }}
+                sx={{
+                  width: 36,
+                  height: 36,
+                  color: NAVY,
+                  bgcolor: '#e9f0ff',
+                  borderRadius: 1.5,
+                  '&:hover': {
+                    bgcolor: '#d6e4fc'
+                  }
+                }}
+              >
+                {loading ? (
+                  <CircularProgress size={18} color="inherit" />
+                ) : (
+                  <SearchOutlinedIcon sx={{ fontSize: 23 }} />
+                )}
+              </IconButton>
             </span>
           </Tooltip>
-          <Tooltip title="Exportar tabla de Excel">
+
+          <Divider
+            orientation="vertical"
+            flexItem
+            sx={{
+              mx: 1,
+              my: 0.5,
+              borderColor: '#cbd5e1'
+            }}
+          />
+
+          <Tooltip
+            title="Abrir diagnóstico integral de despachos"
+            arrow
+          >
             <span>
-              <IconButton disabled={!filtered.length} onClick={() => csvExport(ordered, pairCols)}>
-                <TableViewOutlinedIcon sx={{ color: '#217346', fontSize: 23 }} />
+              <Button
+                disabled={!filtered.length}
+                onClick={() => setDiagnosticoOpen(true)}
+                sx={{
+                  height: 46,
+                  px: 1.2,
+                  py: 0.5,
+                  borderRadius: 2,
+                  textTransform: 'none',
+                  color: '#fff',
+                  background: 'linear-gradient(115deg, #23345c 0%, #365b87 100%)',
+                  border: '1px solid #30496f',
+                  boxShadow: '0 3px 8px rgba(35, 52, 92, 0.16)',
+                  transition: 'all 0.2s ease',
+
+                  '&:hover': {
+                    background: 'linear-gradient(115deg, #1b2b4d 0%, #2d507c 100%)',
+                    boxShadow: '0 5px 12px rgba(35, 52, 92, 0.25)',
+                    transform: 'translateY(-1px)'
+                  },
+
+                  '&:active': {
+                    transform: 'translateY(0)'
+                  },
+
+                  '&.Mui-disabled': {
+                    background: '#e4e9f0',
+                    color: '#94a3b8',
+                    borderColor: '#dce3ed',
+                    boxShadow: 'none'
+                  }
+                }}
+              >
+                <Stack
+                  direction="row"
+                  alignItems="center"
+                  spacing={1.1}
+                >
+                  <Box
+                    sx={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 1.5,
+                      bgcolor: 'rgba(255,255,255,0.14)',
+                      display: 'grid',
+                      placeItems: 'center',
+                      flexShrink: 0
+                    }}
+                  >
+                    <InsightsOutlinedIcon sx={{ fontSize: 23 }} />
+                  </Box>
+
+                  <Box sx={{ textAlign: 'left' }}>
+                    <Typography
+                      sx={{
+                        fontSize: 12.5,
+                        fontWeight: 800,
+                        lineHeight: 1.3,
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      Diagnóstico integral
+                    </Typography>
+
+                    <Typography
+                      sx={{
+                        fontSize: 9.5,
+                        fontWeight: 400,
+                        opacity: 0.85,
+                        lineHeight: 1.4,
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      Ventas · Instrumentos · Entregas
+                    </Typography>
+                  </Box>
+
+                  <ChevronRightRoundedIcon
+                    sx={{
+                      fontSize: 20,
+                      opacity: 0.85
+                    }}
+                  />
+                </Stack>
+              </Button>
+            </span>
+          </Tooltip>
+
+          <Divider
+            orientation="vertical"
+            flexItem
+            sx={{
+              mx: 1,
+              my: 0.5,
+              borderColor: '#cbd5e1'
+            }}
+          />
+
+          <Tooltip title="Exportar tabla de Excel" arrow>
+            <span>
+              <IconButton
+                size="medium"
+                aria-label="Exportar tabla de Excel"
+                disabled={!filtered.length}
+                onClick={() => csvExport(ordered, pairCols)}
+                sx={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 1.5
+                }}
+              >
+                <Box
+                  component="img"
+                  src="/Icons/excelIcon.png"
+                  alt="Excel"
+                  sx={{
+                    width: 35,
+                    height: 35,
+                    objectFit: 'contain',
+                    opacity: !filtered.length ? 0.4 : 1
+                  }}
+                />
               </IconButton>
             </span>
           </Tooltip>
         </Stack>
       </Stack>
     </Paper>
+
     {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
+
+    <Paper
+      variant="outlined"
+      sx={{
+        mb: 1.25,
+        p: 1.1,
+        borderRadius: 2,
+        borderColor: '#e1e7f0',
+        bgcolor: '#fbfcfe'
+      }}
+    >
+      <Stack
+        direction="row"
+        spacing={1}
+        useFlexGap
+        alignItems="stretch"
+        flexWrap="nowrap"
+        sx={{
+          minWidth: 0,
+          overflowX: 'auto'
+        }}
+      >
+        {executiveSummary.map(card => (
+          <Fragment key={card.key}>
+
+            {[
+              'facturado',
+              'pesoFlujometro',
+              'gravimetrico',
+              'diffClienteFacturado',
+            ].includes(card.key) && (
+                <Divider
+                  orientation="vertical"
+                  flexItem
+                  sx={{
+                    mx: 0.5,
+                    my: 0.5,
+                    borderColor: '#cbd5e1',
+                    borderRightWidth: 1.5,
+                    flexShrink: 0
+                  }}
+                />
+              )}
+
+            <Tooltip
+              arrow
+              title={
+                card.key === 'gravimetrico'
+                  ? 'Suma del volumen gravimétrico calculado por despacho: peso báscula / densidad de laboratorio'
+                  : card.label
+              }
+            >
+              <Box
+                sx={{
+                  minWidth: 165,
+                  flex: '1 1 165px',
+                  maxWidth: 220,
+                  px: 1.2,
+                  py: 0.95,
+                  borderRadius: 2,
+                  border: `1px solid ${card.tone.border}`,
+                  bgcolor: card.tone.bg,
+                  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.45)'
+                }}
+              >
+                <Typography
+                  sx={{
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    color: card.tone.label,
+                    lineHeight: 1.15,
+                    mb: 0.45
+                  }}
+                >
+                  {card.label}
+                </Typography>
+
+                <Stack
+                  direction="row"
+                  alignItems="baseline"
+                  spacing={0.6}
+                >
+                  <Typography
+                    sx={{
+                      fontSize: 20,
+                      fontWeight: 900,
+                      color: card.tone.value,
+                      lineHeight: 1
+                    }}
+                  >
+                    {card.value}
+                  </Typography>
+
+                  <Typography
+                    sx={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: card.tone.label,
+                      lineHeight: 1
+                    }}
+                  >
+                    {card.unit}
+                  </Typography>
+                </Stack>
+              </Box>
+            </Tooltip>
+          </Fragment>
+        ))}
+      </Stack>
+    </Paper>
+
     <Paper variant="outlined" sx={{ mb: 1.5, borderRadius: 2, borderColor: '#e1e7f0', overflow: 'hidden' }}>
       <Stack
         direction="row"
@@ -701,12 +1196,12 @@ export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false
             }}
           />
 
-          <Chip
+          {/* <Chip
             size="medium"
             icon={<AnalyticsOutlinedIcon sx={{ fontSize: '17px !important' }} />}
             label={`${fmt(filtered.length, 0)} registros`}
             sx={{ fontWeight: 800, color: NAVY, bgcolor: '#bfeec6', border: '1px solid #dce6f4', height: 36 }}
-          />
+          /> */}
         </Stack>
 
       </Stack>
@@ -720,11 +1215,25 @@ export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false
             <TableRow>
               <TableCell
                 colSpan={IDENT.length}
-                sx={{ ...headSx, bgcolor: '#e3eaf6', textAlign: 'center', height: 27 }}
-              >IDENTIFICACIÓN DEL DESPACHO</TableCell>
+                sx={{
+                  ...headSx,
+                  bgcolor: NAVY,
+                  color: '#ffffff',
+                  textAlign: 'center',
+                  height: 27
+                }}
+              >
+                IDENTIFICACIÓN DEL DESPACHO
+              </TableCell>
               <TableCell
                 colSpan={rawColumns.length}
-                sx={{ ...headSx, bgcolor: '#e0edf7', textAlign: 'center', height: 27 }}
+                sx={{
+                  ...headSx,
+                  bgcolor: '#365b87',
+                  color: '#ffffff',
+                  textAlign: 'center',
+                  height: 27
+                }}
               >MEDICIONES REGISTRADAS Y CALCULADAS</TableCell>
             </TableRow>
             <TableRow>
@@ -789,9 +1298,10 @@ export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false
                     position: 'sticky',
                     bottom: 0,
                     zIndex: 2,
-                    bgcolor: '#eaf0fa',
+                    bgcolor: NAVY,
+                    color: '#ffffff',
                     fontWeight: 850,
-                    borderTop: '2px solid #a9bcd9'
+                    borderTop: '2px solid #365b87'
                   }
                 }}
               >
@@ -800,11 +1310,19 @@ export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false
                     key={key}
                     sx={{
                       ...cellSx,
-                      color: NAVY,
-                      ...(index === 0 ? { left: 0, zIndex: 4, borderRight: '1px solid #bdcde3' } : {})
+                      color: '#ffffff',
+                      ...(index === 0 ? {
+                        left: 0,
+                        zIndex: 4,
+                        borderRight: '1px solid #365b87'
+                      } : {})
                     }}
                   >
-                    {index === 0 ? 'TOTALES' : index === 1 ? `${filtered.length} despachos` : null}
+                    {index === 0
+                      ? 'TOTALES'
+                      : index === 1
+                        ? `${filtered.length} despachos`
+                        : null}
                   </TableCell>
                 ))}
                 {rawColumns.map((c, index) => {
@@ -868,8 +1386,16 @@ export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false
             <TableRow>
               <TableCell
                 colSpan={IDENT.length}
-                sx={{ ...headSx, bgcolor: '#e3eaf6', textAlign: 'center', height: 27 }}
-              >IDENTIFICACIÓN DEL DESPACHO</TableCell>
+                sx={{
+                  ...headSx,
+                  bgcolor: NAVY,
+                  color: '#ffffff',
+                  textAlign: 'center',
+                  height: 27
+                }}
+              >
+                IDENTIFICACIÓN DEL DESPACHO
+              </TableCell>
               <TableCell sx={{ ...headSx, bgcolor: '#e0edf7', textAlign: 'center', height: 27 }}>DENSIDAD</TableCell>
               {analysisColumns.map((group, index) => <TableCell
                 key={group.key}
@@ -900,7 +1426,15 @@ export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false
                   </Tooltip>
                 </Stack>
               </TableCell>)}
-              <TableCell sx={{ ...headSx, bgcolor: '#e3eaf6', height: 27 }}>DETALLE</TableCell>
+              <TableCell sx={{
+                ...headSx,
+                bgcolor: NAVY,
+                color: '#ffffff',
+                textAlign: 'center',
+                height: 27
+              }}>
+                DETALLE
+              </TableCell>
             </TableRow>
             <TableRow>
               {IDENT.map(([k, label]) => header(k, label))}
@@ -969,13 +1503,14 @@ export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false
             {!!filtered.length && (
               <TableRow
                 sx={{
-                  bgcolor: '#eaf0fa',
                   '& td': {
                     position: 'sticky',
                     bottom: 0,
                     zIndex: 2,
+                    bgcolor: NAVY,
+                    color: '#ffffff',
                     fontWeight: 850,
-                    borderTop: '2px solid #a9bcd9'
+                    borderTop: '2px solid #365b87'
                   }
                 }}
               >
@@ -984,12 +1519,13 @@ export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false
                     key={key}
                     sx={{
                       ...cellSx,
-                      color: NAVY,
-                      ...(index === 0 && {
+                      bgcolor: NAVY,
+                      color: '#ffffff',
+                      ...(index === 0 ? {
                         left: 0,
                         zIndex: 4,
-                        borderRight: '1px solid #bdcde3'
-                      })
+                        borderRight: '1px solid #365b87'
+                      } : {})
                     }}
                   >
                     {index === 0

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import Swal from "sweetalert2";
 import ExcelDownloadButton from "../../../utils/Export_Data_General/ExcelDownloadData";
+
 import {
   Box,
   Card,
@@ -27,6 +28,7 @@ import {
   Tooltip,
   Autocomplete
 } from "@mui/material";
+
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import ContentPasteIcon from "@mui/icons-material/ContentPaste";
 import { useAuth } from "../../../utils/Context/AuthContext/AuthContext";
@@ -2223,8 +2225,6 @@ const ProgramacionDespachoDiariaPage = () => {
                                     aria-label={`${col.title}, fila ${r + 1}`}
                                     onChange={(e) => {
                                       editValue.current = e.target.value;
-                                      // En registros existentes, confirmar la edición al salir de la celda.
-                                      // Nunca autocompletar ni cambiar otras celdas durante la digitación.
                                       if (item.__isNew) {
                                         if (col.key === "placa" || col.key === "conductor") {
                                           const clave = col.key === "placa" ? normalizePlate(editValue.current) : normalizeUpper(editValue.current);
@@ -2242,10 +2242,7 @@ const ProgramacionDespachoDiariaPage = () => {
                                       textAlign: col.key === "cantidad" ? "right" : "left",
                                       border: 0, borderRadius: 0, outline: "none", boxShadow: "none",
                                       py: 0, px: 1, m: 0, bgcolor: "transparent", color: "#101828",
-                                      // appearance: "none", WebkitAppearance: "none",
-                                      // "&::-webkit-calendar-picker-indicator": { display: "none !important" },
-                                      // "&::-webkit-list-button": { display: "none !important" },
-                                      // "&::-ms-expand": { display: "none" },
+              
                                       "&:focus": { border: 0, outline: "none", boxShadow: "none", bgcolor: "transparent" },
                                     }} />
                                 </Box>
