@@ -103,7 +103,7 @@ const ClientesDespachoPageDB = () => {
 
   const fetchTiposOH = async () => {
     try {
-      const res = await axios.get(API_TIPO_OH_URL);
+      const res = await axios.get(API_TIPO_OH_URL, { withCredentials: true });
       setTiposOH(Array.isArray(res.data) ? res.data : []);
     } catch (error) {
       console.error("Error al obtener tipos OH:", error);

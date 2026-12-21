@@ -419,7 +419,7 @@ function Header({ label, filterKey, selected, options, onApply, sort, sortDirect
   </TableCell>;
 }
 
-export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = false }) {
+export default function AnalisisMermasDespachos({ kilosPesoNetoEsCliente = true }) {
 
   const [start] = useState(initialRange);
   const [desde, setDesde] = useState(start.desde), [hasta, setHasta] = useState(start.hasta);

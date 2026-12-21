@@ -87,6 +87,7 @@ export async function obtenerAlcoholesDespacho({ forceRefresh = false } = {}) {
   try {
     const res = await fetch(API_ALCOHOLES_DESPACHO, {
       method: "GET",
+      credentials: "include",
       headers: {
         Accept: "application/json",
       },

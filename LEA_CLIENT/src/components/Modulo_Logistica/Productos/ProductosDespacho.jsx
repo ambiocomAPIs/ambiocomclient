@@ -118,7 +118,7 @@ const AlcoholesDespachoPage = () => {
   // ===============================
   const fetchAlcoholes = async () => {
     try {
-      const res = await axios.get(API_URL);
+      const res = await axios.get(API_URL, { withCredentials: true });
       const list = Array.isArray(res.data) ? res.data : [];
       setAlcoholes(list);
 
@@ -188,9 +188,9 @@ const AlcoholesDespachoPage = () => {
       });
 
       if (editingId) {
-        await axios.put(`${API_URL}/${editingId}`, form);
+        await axios.put(`${API_URL}/${editingId}`, form, { withCredentials: true });
       } else {
-        await axios.post(API_URL, form);
+        await axios.post(API_URL, form, { withCredentials: true });
       }
 
       invalidateProductosCache();
@@ -258,7 +258,7 @@ const AlcoholesDespachoPage = () => {
         didOpen: () => Swal.showLoading(),
       });
 
-      await axios.delete(`${API_URL}/${id}`);
+      await axios.delete(`${API_URL}/${id}`, { withCredentials: true });
 
       invalidateProductosCache();
 

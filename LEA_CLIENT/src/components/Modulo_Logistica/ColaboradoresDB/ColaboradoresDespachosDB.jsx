@@ -82,7 +82,7 @@ const PersonalPageDespacho = () => {
 
   const fetchPersonal = async () => {
     try {
-      const res = await axios.get(API_URL);
+      const res = await axios.get(API_URL, { withCredentials: true });
       const data = Array.isArray(res.data) ? res.data : [];
 
       setAnalistas(data.filter((p) => p.area === AREA_ANALISTAS));
@@ -130,7 +130,7 @@ const PersonalPageDespacho = () => {
       await axios.post(API_URL, {
         nombres: formAnalista.nombres.trim(),
         area: AREA_ANALISTAS,
-      });
+      }, { withCredentials: true });
 
       Swal.close();
 
@@ -176,7 +176,7 @@ const PersonalPageDespacho = () => {
       await axios.post(API_URL, {
         nombres: formLogistica.nombres.trim(),
         area: AREA_LOGISTICA,
-      });
+      }, { withCredentials: true });
 
       Swal.close();
 
@@ -248,7 +248,7 @@ const PersonalPageDespacho = () => {
       await axios.put(`${API_URL}/${editingId}`, {
         nombres: editForm.nombres.trim(),
         area: editForm.area,
-      });
+      }, { withCredentials: true });
 
       Swal.close();
 
@@ -294,7 +294,7 @@ const PersonalPageDespacho = () => {
         didOpen: () => Swal.showLoading(),
       });
 
-      await axios.delete(`${API_URL}/${id}`);
+      await axios.delete(`${API_URL}/${id}`, { withCredentials: true });
 
       Swal.close();
 

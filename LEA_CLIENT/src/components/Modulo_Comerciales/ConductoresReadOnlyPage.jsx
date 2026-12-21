@@ -56,7 +56,7 @@ export default function ConductoresReadOnlyPage() {
   const fetchConductores = async () => {
     try {
       setLoading(true);
-      const res = await axios.get(API_URL);
+      const res = await axios.get(API_URL, { withCredentials: true });
       setConductores(Array.isArray(res.data) ? res.data : []);
     } catch (error) {
       console.error("Error cargando conductores:", error);

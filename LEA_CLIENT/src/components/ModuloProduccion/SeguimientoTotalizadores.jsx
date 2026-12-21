@@ -13,8 +13,19 @@ import {
   Stack,
   TextField,
   Tooltip,
+  Switch,
   Typography,
 } from "@mui/material";
+
+import {
+  ThemeProvider,
+  createTheme,
+  useTheme,
+} from "@mui/material/styles";
+
+import DarkModeOutlinedIcon from "@mui/icons-material/DarkModeOutlined";
+import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
+
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import AddCircleOutlineRoundedIcon from "@mui/icons-material/AddCircleOutlineRounded";
 import RestartAltRoundedIcon from "@mui/icons-material/RestartAltRounded";
@@ -59,6 +70,12 @@ const visualColumns = [
   { key: "fdeFinal", label: "Final FDE", editable: true, w: 118 },
   { key: "fdeTotal", label: "Total FDE", formula: true, w: 110 },
 
+  { key: "horasFDE", label: "Horas en FDE", editable: true, w: 115 },
+
+  { key: "horasProgramadas", label: "Horas programadas", diaria: true, w: 145 },
+  { key: "horasProduccion", label: "Horas de producción", diaria: true, formula: true, w: 150 },
+  { key: "cumplimientoHorasPct", label: "% Cumplimiento en horas", diaria: true, formula: true, percent: true, w: 175 },
+
   { key: "tk402AInicio", label: "Inicio", editable: true, w: 88 },
   { key: "tk402AFinal", label: "Final", editable: true, w: 88 },
   { key: "tk402BInicio", label: "Inicio", editable: true, w: 88 },
@@ -93,7 +110,8 @@ const visualColumns = [
 const groupHeaders = [
   { label: "Flujómetro Totalizador REN", span: 5, className: "gBlue" },
   { label: "Flujómetro Totalizador Producción", span: 3, className: "gGreen" },
-  { label: "Flujómetro FDE", span: 3, className: "gFde" },
+  { label: "Flujómetro FDE", span: 4, className: "gFde" },
+  { label: "Control de horas de producción", span: 3, className: "gGreen" },
   { label: "TK402A", span: 2, className: "gYellow" },
   { label: "TK402B", span: 2, className: "gYellow" },
   { label: "Factor TK402", span: 1, className: "gYellow" },
@@ -209,6 +227,8 @@ const blankRow = (id, fecha = "") => ({
   prodFinal: "",
   fdeInicio: "",
   fdeFinal: "",
+  horasFDE: "",
+  horasProgramadas: "",
   tk402AInicio: "",
   tk402AFinal: "",
   tk402BInicio: "",
@@ -288,14 +308,23 @@ const normalizeRowsFromDias = (dias = [], monthKey) => {
   const baseRows = createRowsForMonth(monthKey);
 
   dias.forEach((dia) => {
+
     const diaGrupo = Number(dia?.diaGrupo || 0);
     const fechaDia = dia?.fecha || "";
-    const startIndex = diaGrupo > 0 ? (diaGrupo - 1) * 3 : -1;
+
+    const startIndex = fechaDia
+      ? baseRows.findIndex((row) => row.fecha === fechaDia)
+      : (diaGrupo - 1) * 3;
 
     if (startIndex < 0 || startIndex >= baseRows.length) return;
 
+    baseRows[startIndex].horasProgramadas =
+      dia?.totals?.horasProgramadas ?? "";
+
     (dia?.turnos || []).forEach((turno, index) => {
-      const targetIndex = startIndex + index;
+      const targetIndex =
+        startIndex + ((turno.posicionTurnoDia ?? index + 1) - 1);
+
       if (!baseRows[targetIndex]) return;
 
       baseRows[targetIndex] = {
@@ -356,6 +385,8 @@ const ROW_SAVE_KEYS = [
   "prodFinal",
   "fdeInicio",
   "fdeFinal",
+  "horasFDE",
+  "horasProgramadas",
   "tk402AInicio",
   "tk402AFinal",
   "tk402BInicio",
@@ -383,7 +414,17 @@ const ROW_OPERATIONAL_KEYS = ROW_SAVE_KEYS.filter((key) => key !== "id" && key !
 const rowHasOperationalData = (row = {}) =>
   ROW_OPERATIONAL_KEYS.some((key) => {
     const value = row?.[key];
-    return value !== null && value !== undefined && String(value).trim() !== "";
+
+    if (
+      key === "horasProgramadas" &&
+      Number(String(value).replace(",", ".")) === 24
+    ) {
+      return false;
+    }
+
+    return value !== null &&
+      value !== undefined &&
+      String(value).trim() !== "";
   });
 
 const dayGroupHasOperationalData = (groupRows = []) => groupRows.some(rowHasOperationalData);
@@ -584,6 +625,34 @@ export default function SeguimientoTotalizadoresU400({
   totalizadoresApiUrl = TOTALIZADORES_API_URL,
   tanquesApiUrl = TANQUES_API_URL,
 }) {
+
+  const [darkMode, setDarkMode] = useState(false);
+
+  const parentTheme = useTheme();
+
+  const localTheme = useMemo(
+    () =>
+      createTheme(parentTheme, {
+        palette: {
+          mode: darkMode ? "dark" : "light",
+          background: {
+            default: darkMode ? "#101827" : "#f5f7fb",
+            paper: darkMode ? "#1b2637" : "#ffffff",
+          },
+          text: {
+            primary: darkMode ? "#f1f5f9" : "#17324d",
+            secondary: darkMode ? "#b8c5d6" : "#51657d",
+          },
+          primary: {
+            main: darkMode ? "#90caf9" : "#1976d2",
+          },
+        },
+      }),
+    [parentTheme, darkMode]
+  );
+
+  const c = (light, dark) => (darkMode ? dark : light);
+
   const initialMonth = useMemo(() => currentMonthKey(), []);
   const initialWindow = useMemo(() => getTwoMonthWindow(initialMonth), [initialMonth]);
   const monthOptions = useMemo(() => buildMonthOptions(), []);
@@ -649,6 +718,11 @@ export default function SeguimientoTotalizadoresU400({
   }, []);
 
   const n = (value) => {
+
+    if (typeof value === "number") {
+      return Number.isFinite(value) ? value : null;
+    }
+
     if (value === null || value === undefined || value === "") return null;
     let s = String(value).trim().replace(/\s/g, "");
     if (!s) return null;
@@ -656,6 +730,31 @@ export default function SeguimientoTotalizadoresU400({
     else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
     const number = Number(s);
     return Number.isFinite(number) ? number : null;
+  };
+
+  const levelKeys = new Set([
+    "tk402AInicio",
+    "tk402AFinal",
+    "tk402BInicio",
+    "tk402BFinal",
+    "nivel1Inicio",
+    "nivel1Final",
+    "nivel2Inicio",
+    "nivel2Final",
+  ]);
+
+  const leerCampo = (key, value) => {
+    if (!levelKeys.has(key)) return n(value);
+
+    const texto = String(value ?? "").trim();
+
+    if (!/^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(texto)) {
+      return null;
+    }
+
+    const numero = Number(texto.replace(",", "."));
+
+    return Number.isFinite(numero) ? numero : null;
   };
 
   const fmt = (value, decimals = 2) => {
@@ -926,8 +1025,9 @@ export default function SeguimientoTotalizadoresU400({
     Number.isFinite(Number(value));
 
   const diff = (row, a, b) => {
-    const start = n(row[a]);
-    const end = n(row[b]);
+
+    const start = leerCampo(a, row[a]);
+    const end = leerCampo(b, row[b]);
 
     // Un totalizador solo se puede calcular cuando existen las dos lecturas.
     // Antes, una lectura final vacía se tomaba como cero y generaba negativos falsos.
@@ -970,12 +1070,14 @@ export default function SeguimientoTotalizadoresU400({
       );
     }
     if (key === "renNivelTotal") {
+
       const f1 = n(row.factor1);
-      const i1 = n(row.nivel1Inicio);
-      const e1 = n(row.nivel1Final);
+      const i1 = leerCampo("nivel1Inicio", row.nivel1Inicio);
+      const e1 = leerCampo("nivel1Final", row.nivel1Final);
+
       const f2 = n(row.factor2);
-      const i2 = n(row.nivel2Inicio);
-      const e2 = n(row.nivel2Final);
+      const i2 = leerCampo("nivel2Inicio", row.nivel2Inicio);
+      const e2 = leerCampo("nivel2Final", row.nivel2Final);
 
       const total1 =
         f1 !== null && i1 !== null && e1 !== null
@@ -1159,8 +1261,21 @@ export default function SeguimientoTotalizadoresU400({
         }
 
         const targetRow = next[targetIndex];
-        if (targetRow && !targetRow[nextKey]) {
-          next[targetIndex] = { ...targetRow, [nextKey]: cellValue };
+
+        const inicio = targetRow?.[nextKey];
+
+        if (
+          targetRow &&
+          (
+            inicio == null ||
+            inicio === "" ||
+            String(inicio) === String(prev[rowIndex][key])
+          )
+        ) {
+          next[targetIndex] = {
+            ...targetRow,
+            [nextKey]: cellValue,
+          };
         }
       }
 
@@ -1237,6 +1352,16 @@ export default function SeguimientoTotalizadoresU400({
     };
   };
 
+  const leerHora = (valor) => {
+    const texto = String(valor ?? "").trim();
+
+    if (!texto) return null;
+
+    const h = Number(texto.replace(",", "."));
+
+    return h >= 0 && h <= 24 ? roundCalc(h) : NaN;
+  };
+
   const sumRows = (sourceRows) => {
     const sums = {
       renConsumo: 0,
@@ -1272,7 +1397,52 @@ export default function SeguimientoTotalizadoresU400({
       return acc;
     }, {});
 
-    return addErrorMetrics(base);
+    const plan = leerHora(sourceRows[0]?.horasProgramadas) ?? 24;
+
+    const limite = sourceRows.some(
+      (r) => isTurno12HorasValue(r.turno)
+    ) ? 12 : 8;
+
+    const horas = sourceRows
+      .map((r) => leerHora(r.horasFDE))
+      .filter((h) => h !== null);
+
+    const fde = roundCalc(
+      horas.reduce((s, h) => s + h, 0)
+    );
+
+    if (
+      !Number.isFinite(plan) ||
+      horas.some((h) => !Number.isFinite(h) || h > limite) ||
+      fde > plan
+    ) {
+      return {
+        ...addErrorMetrics(base),
+        errorHoras: true,
+      };
+    }
+
+    const reportado = horas.length > 0 || plan === 0;
+
+    const produccion = reportado
+      ? roundCalc(plan - fde)
+      : "";
+
+    return {
+      ...addErrorMetrics(base),
+
+      horasProgramadas: plan,
+
+      horasFDE: reportado ? fde : "",
+
+      horasProduccion: produccion,
+
+      cumplimientoHorasPct:
+        reportado && plan
+          ? roundCalc(produccion / plan, 8)
+          : "",
+    };
+
   };
 
   /**
@@ -1289,6 +1459,7 @@ export default function SeguimientoTotalizadoresU400({
    * en Excel.
    */
   const sumDailyTotals = (dailyTotals = []) => {
+
     const sums = {
       renConsumo: 0,
       prodTotal: 0,
@@ -1323,16 +1494,40 @@ export default function SeguimientoTotalizadoresU400({
       return acc;
     }, {});
 
+    const dias = dailyTotals.filter(
+      (d) => hasCalculatedValue(d.horasProduccion)
+    );
+
+    if (dias.length) {
+      for (const key of [
+        "horasFDE",
+        "horasProgramadas",
+        "horasProduccion",
+      ]) {
+        base[key] = roundCalc(
+          dias.reduce((s, d) => s + d[key], 0)
+        );
+      }
+
+      base.cumplimientoHorasPct = base.horasProgramadas
+        ? roundCalc(
+          base.horasProduccion / base.horasProgramadas,
+          8
+        )
+        : "";
+    }
+
     return addErrorMetrics(base);
   };
 
   const buildTurnoPayload = (row, { diaGrupo, modalidadTurno, posicionTurnoDia, fechaGrupo }) => {
+
     const turno = normalizeTurnoValue(row.turno);
     const turnoNumero = getTurnoNumero(turno);
     const fecha = row.fecha || fechaGrupo || "";
 
     const formulas = visualColumns
-      .filter((col) => col.formula)
+      .filter((col) => col.formula && !col.diaria)
       .reduce((acc, col) => {
         const value = calc(row, col.key);
         acc[col.key] = value === "" ? null : Number(value);
@@ -1492,8 +1687,16 @@ export default function SeguimientoTotalizadoresU400({
     visibleGroups.forEach((group) => {
       group.items.forEach(({ row, originalIndex }) => {
         NEGATIVE_PAIR_RULES.forEach((rule) => {
-          const start = n(row?.[rule.startKey]);
-          const end = n(row?.[rule.endKey]);
+
+          const start = leerCampo(
+            rule.startKey,
+            row?.[rule.startKey]
+          );
+
+          const end = leerCampo(
+            rule.endKey,
+            row?.[rule.endKey]
+          );
 
           if (start === null || end === null) return;
 
@@ -1647,6 +1850,7 @@ export default function SeguimientoTotalizadoresU400({
   }, []);
 
   const saveLatestPayloads = useCallback(async () => {
+
     const payloads = pendingPayloadsRef.current || [];
     const signatures = pendingSignaturesRef.current || {};
 
@@ -1698,7 +1902,15 @@ export default function SeguimientoTotalizadoresU400({
       );
 
       lastAutoSaveErrorRef.current = "";
+
+      if (hasUnsavedPayloads(pendingSignaturesRef.current)) {
+        saveAgainAfterCurrentRef.current = true;
+        setSaveState("Cambios pendientes...");
+        return;
+      }
+
       setSaveState("Autoguardado en BD");
+
       showAutoSaveToast(
         "success",
         dirtyPayloads.length === 1
@@ -1887,16 +2099,35 @@ export default function SeguimientoTotalizadoresU400({
     if (!text.includes("\t") && !text.includes("\n")) return;
     event.preventDefault();
 
-    const lines = text.replace(/\r/g, "").split("\n").filter((line) => line.length);
+    const lines = text
+      .replace(/\r/g, "")
+      .replace(/\n$/, "")
+      .split("\n");
+
+    const inicio = visibleRows.findIndex(
+      (item) => item.originalIndex === rowIndex
+    );
+
+    if (inicio < 0 || inicio + lines.length > visibleRows.length) {
+      showToast(
+        "warning",
+        "El contenido supera las filas visibles disponibles."
+      );
+      return;
+    }
+
     setRows((prev) => {
       const next = [...prev];
       lines.forEach((line, rOffset) => {
-        const targetRow = rowIndex + rOffset;
-        if (!next[targetRow]) next[targetRow] = blankRow(`r-${selectedMonth}-${Date.now()}-${targetRow}`);
+
+        if (!line.trim()) return;
+
+        const targetRow = visibleRows[inicio + rOffset].originalIndex;
 
         line.split("\t").forEach((cell, cOffset) => {
           const col = visualColumns[colIndex + cOffset];
-          if (!col || col.formula) return;
+
+          if (!col || col.formula || col.diaria) return;
 
           const value = col.type === "date" ? normalizeDate(cell) : col.selectTurno ? normalizeTurnoValue(cell) : cell;
 
@@ -1937,7 +2168,13 @@ export default function SeguimientoTotalizadoresU400({
         group.items.forEach(({ row }) => {
           body.push(
             visualColumns
-              .map((col) => (col.formula ? calc(row, col.key) : row[col.key] ?? ""))
+              .map((col) =>
+                col.diaria
+                  ? ""
+                  : col.formula
+                    ? calc(row, col.key)
+                    : row[col.key] ?? ""
+              )
               .join("\t")
           );
         });
@@ -1957,7 +2194,7 @@ export default function SeguimientoTotalizadoresU400({
       );
 
       await navigator.clipboard.writeText([registroNombre, header, ...body].join("\n"));
-      setSaveState("Tabla copiada");
+      // setSaveState("Tabla copiada");
       showToast("success", "Tabla copiada para Excel");
     } catch (error) {
       Swal.fire({
@@ -2087,6 +2324,36 @@ export default function SeguimientoTotalizadoresU400({
                     Eliminar
                   </Button>
                 </Stack>
+              ) : col.key === "horasProgramadas" ? (
+                <input
+                  className="excelInput"
+                  inputMode="decimal"
+                  placeholder="24"
+                  aria-label={"Horas programadas " + group.fecha}
+                  value={
+                    rows[group.startIndex].horasProgramadas ?? ""
+                  }
+                  onChange={(e) =>
+                    setCell(
+                      group.startIndex,
+                      col.key,
+                      e.target.value
+                    )
+                  }
+                  onFocus={(e) => e.currentTarget.select()}
+                  onBlur={flushPendingSave}
+                  disabled={registroLoading}
+                />
+              ) : col.key === "horasProduccion" &&
+                groupTotals.errorHoras ? (
+                <span
+                  style={{
+                    color: c("#b91c1c", "#fca5a5"),
+                    fontWeight: 800,
+                  }}
+                >
+                  Revisar horas
+                </span>
               ) : dailyAlert ? (
                 <ProfessionalTooltip
                   title={dailyAlert.title}
@@ -2107,856 +2374,925 @@ export default function SeguimientoTotalizadoresU400({
   };
 
   return (
-    <Box sx={{ p: { xs: 1.5, md: 2.5 }, bgcolor: "#f5f7fb", minHeight: "100vh" }}>
-
-      <ResumenTotalizadoresU400Modal
-        open={resumenOpen}
-        onClose={() => setResumenOpen(false)}
-        visibleGroups={visibleGroups}
-        visibleDailyTotals={visibleDailyTotals}
-        totals={totals}
-        calc={calc}
-        getTanqueByValue={getTanqueByValue}
-        rowHasOperationalData={rowHasOperationalData}
-        rangeFrom={rangeFrom || windowRange.from}
-        rangeTo={rangeTo || windowRange.to}
-      />
-
-      <Paper
-        elevation={0}
+    <ThemeProvider theme={localTheme}>
+      <Box
+        className={`u400-theme ${darkMode ? "u400-dark" : ""}`}
         sx={{
-          p: headerExpanded
-            ? { xs: 1.5, md: 2 }
-            : { xs: 1.1, md: 1.35 },
-          borderRadius: 3.5,
-          border: "1px solid #dbe3ef",
-          bgcolor: "#ffffff",
-          mb: 1.25,
-          mt: 4.5,
-          boxShadow: "0 8px 24px rgba(15, 42, 78, 0.045)",
+          p: { xs: 1.5, md: 2.5 },
+          bgcolor: "background.default",
+          color: "text.primary",
+          colorScheme: darkMode ? "dark" : "light",
+          minHeight: "100vh",
+          transition: "background-color 180ms ease",
         }}
       >
-        <Stack spacing={1.5}>
-          {/* Encabezado principal y estados */}
-          <Stack
-            direction={{ xs: "column", lg: "row" }}
-            spacing={1.5}
-            justifyContent="space-between"
-            alignItems={{ xs: "stretch", lg: "center" }}
-          >
-            <Box sx={{ minWidth: 260 }}>
-              <Typography
-                variant="h5"
-                fontWeight={900}
-                color="#0b376d"
-                lineHeight={1.08}
-                sx={{ letterSpacing: "-0.3px" }}
-              >
-                Seguimiento Totalizadores U400
-              </Typography>
 
+        <ResumenTotalizadoresU400Modal
+          open={resumenOpen}
+          onClose={() => setResumenOpen(false)}
+          visibleGroups={visibleGroups}
+          visibleDailyTotals={visibleDailyTotals}
+          totals={totals}
+          calc={calc}
+          getTanqueByValue={getTanqueByValue}
+          rowHasOperationalData={rowHasOperationalData}
+          rangeFrom={rangeFrom || windowRange.from}
+          rangeTo={rangeTo || windowRange.to}
+        />
+
+        <Paper
+          elevation={0}
+          sx={{
+            p: headerExpanded
+              ? { xs: 1.5, md: 2 }
+              : { xs: 1.1, md: 1.35 },
+            borderRadius: 3.5,
+            border: "1px solid #dbe3ef",
+            bgcolor: "#ffffff",
+            mb: 1.25,
+            mt: 4.5,
+            boxShadow: "0 8px 24px rgba(15, 42, 78, 0.045)",
+          }}
+        >
+          <Stack spacing={1.5}>
+            {/* Encabezado principal y estados */}
+            <Stack
+              direction={{ xs: "column", lg: "row" }}
+              spacing={1.5}
+              justifyContent="space-between"
+              alignItems={{ xs: "stretch", lg: "center" }}
+            >
+              <Box sx={{ minWidth: 260 }}>
+                <Typography
+                  variant="h5"
+                  fontWeight={900}
+                  color="#0b376d"
+                  lineHeight={1.08}
+                  sx={{ letterSpacing: "-0.3px" }}
+                >
+                  Seguimiento Totalizadores U400
+                </Typography>
+
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  fontWeight={700}
+                  sx={{ display: "block", mt: 0.55 }}
+                >
+                  Ventana operativa: {formatMonthLabel(twoMonthWindow.previous)} —{" "}
+                  {formatMonthLabel(twoMonthWindow.current)}
+                </Typography>
+              </Box>
+
+              <Stack
+                direction="row"
+                spacing={0.75}
+                alignItems="center"
+                justifyContent={{ xs: "flex-start", lg: "flex-end" }}
+                flexWrap="wrap"
+                useFlexGap
+              >
+
+                <ProfessionalTooltip
+                  title="Estado de sincronización"
+                  description={
+                    registroLoading
+                      ? "El módulo está consultando la información guardada en MongoDB."
+                      : `Estado actual: ${saveState}. Los cambios se guardan automáticamente.`
+                  }
+                  formula="Una sola operación de autoguardado para los meses modificados"
+                >
+                  <Chip
+                    size="small"
+                    label={registroLoading ? "Cargando registro..." : saveState}
+                    color={
+                      saveState.startsWith("Guardando") || registroLoading
+                        ? "warning"
+                        : saveState === "Error guardando BD" ||
+                          saveState === "Sin conexión con BD"
+                          ? "error"
+                          : "success"
+                    }
+                    variant="outlined"
+                    sx={{
+                      cursor: "help",
+                      fontWeight: 750,
+                      bgcolor: "#ffffff",
+                    }}
+                  />
+                </ProfessionalTooltip>
+
+                <ProfessionalTooltip
+                  title="Catálogo de tanques"
+                  description={
+                    tanquesError
+                      ? `No fue posible consultar el catálogo: ${tanquesError}.`
+                      : `Se encuentran disponibles ${tanqueOptions.length} tanques para seleccionar en las columnas de consumo por niveles.`
+                  }
+                  formula="El factor del tanque se carga automáticamente al seleccionarlo"
+                >
+                  <Chip
+                    size="small"
+                    label={
+                      tanquesLoading
+                        ? "Cargando tanques..."
+                        : tanquesError || `${tanqueOptions.length} tanques`
+                    }
+                    color={tanquesError ? "warning" : "primary"}
+                    variant="outlined"
+                    sx={{
+                      cursor: "help",
+                      fontWeight: 750,
+                      bgcolor: "#ffffff",
+                    }}
+                  />
+                </ProfessionalTooltip>
+
+                <ProfessionalTooltip
+                  title="Ventana de análisis"
+                  description={`La tabla contiene ${formatMonthLabel(
+                    twoMonthWindow.previous
+                  )} y ${formatMonthLabel(
+                    twoMonthWindow.current
+                  )}. Los acumulados responden al rango Desde/Hasta actualmente visible.`}
+                  formula={`${rangeFrom || windowRange.from} → ${rangeTo || windowRange.to
+                    }`}
+                >
+                  <Chip
+                    size="small"
+                    label={`${formatMonthLabel(
+                      twoMonthWindow.previous
+                    )} + ${formatMonthLabel(twoMonthWindow.current)}`}
+                    color="secondary"
+                    variant="outlined"
+                    sx={{
+                      cursor: "help",
+                      fontWeight: 750,
+                      bgcolor: "#ffffff",
+                    }}
+                  />
+                </ProfessionalTooltip>
+
+                {/* <ProfessionalTooltip
+                  title={
+                    negativeValidation.incidentCount
+                      ? "Validación operativa con alertas"
+                      : "Validación operativa correcta"
+                  }
+                  description={
+                    negativeValidation.incidentCount
+                      ? `Se detectaron ${negativeValidation.incidentCount} secuencias de lectura inconsistentes en ${negativeValidation.affectedRows} fila(s) y ${negativeValidation.affectedDays} día(s) del rango visible. Las celdas rojas muestran el origen del cálculo.`
+                      : "No se detectaron consumos operativos negativos en las lecturas visibles."
+                  }
+                  formula={
+                    negativeValidation.incidentCount
+                      ? `${negativeValidation.negativeDailyTotals} TOTAL DÍA negativo(s) derivados de las lecturas marcadas`
+                      : `${rangeFrom || windowRange.from} → ${rangeTo || windowRange.to
+                      }`
+                  }
+                >
+                  <Chip
+                    size="small"
+                    label={
+                      negativeValidation.incidentCount
+                        ? `${negativeValidation.incidentCount} alerta(s) negativa(s)`
+                        : "Sin valores negativos"
+                    }
+                    color={negativeValidation.incidentCount ? "error" : "success"}
+                    variant={
+                      negativeValidation.incidentCount ? "filled" : "outlined"
+                    }
+                    sx={{
+                      cursor: "help",
+                      fontWeight: 850,
+                      ...(negativeValidation.incidentCount
+                        ? {
+                          boxShadow:
+                            "0 4px 12px rgba(211, 47, 47, 0.18)",
+                        }
+                        : {
+                          bgcolor: "#ffffff",
+                        }),
+                    }}
+                  />
+                </ProfessionalTooltip> */}
+
+                <Button
+                  variant="contained"
+                  size="medium"
+                  startIcon={<AssessmentOutlinedIcon />}
+                  onClick={() => setResumenOpen(true)}
+                  disabled={registroLoading}
+                  sx={{
+                    minHeight: 42,
+                    px: 2,
+                    borderRadius: "8px",
+                    textTransform: "none",
+                    fontWeight: 700,
+                    fontSize: 14,
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
+                    color: c("#ffffff", "#10243d"),
+                    bgcolor: c("#1859a3", "#93c5fd"),
+                    boxShadow: "0 2px 5px rgba(15, 42, 78, 0.18)",
+
+                    "&:hover": {
+                      bgcolor: c("#124783", "#bfdbfe"),
+                    },
+
+                    "&.Mui-focusVisible": {
+                      outline: "3px solid",
+                      outlineColor: c("#2672c3", "#93c5fd"),
+                      outlineOffset: 3,
+                    },
+                  }}
+                >
+                  Análisis de fronteras
+                </Button>
+                <Stack
+                  direction="row"
+                  spacing={0.5}
+                  alignItems="center"
+                  sx={{
+                    px: 1,
+                    py: 0.25,
+                    borderRadius: 5,
+                    border: "1px solid",
+                    borderColor: c("#dbe3ef", "#344359"),
+                    bgcolor: c("#f8fafc", "#202d40"),
+                  }}
+                >
+                  <DarkModeOutlinedIcon
+                    sx={{
+                      fontSize: 19,
+                      color: darkMode ? "#90caf9" : "#64748b",
+                    }}
+                  />
+
+                  <Switch
+                    size="small"
+                    checked={!darkMode}
+                    onChange={(e) => setDarkMode(!e.target.checked)}
+                    inputProps={{
+                      "aria-label": "Activar modo claro",
+                    }}
+                  />
+
+                  <LightModeOutlinedIcon
+                    sx={{
+                      fontSize: 19,
+                      color: darkMode ? "#94a3b8" : "#d97706",
+                    }}
+                  />
+                </Stack>
+                <Tooltip
+                  arrow
+                  title={
+                    headerExpanded
+                      ? "Ocultar filtros, factores y acciones"
+                      : "Mostrar filtros, factores y acciones"
+                  }
+                >
+                  <IconButton
+                    size="small"
+                    onClick={() => setHeaderExpanded((prev) => !prev)}
+                    aria-label={
+                      headerExpanded
+                        ? "Contraer encabezado"
+                        : "Expandir encabezado"
+                    }
+                    sx={{
+                      width: 30,
+                      height: 30,
+                      ml: 0.25,
+                      border: "1px solid #c9d5e5",
+                      bgcolor: headerExpanded
+                        ? c("#f8fafc", "#202d40")
+                        : c("#eef5ff", "#263b54"),
+                      color: "#245ea8",
+                      "&:hover": {
+                        bgcolor: "#e8f1fd",
+                        borderColor: "#8fb4e3",
+                      },
+                    }}
+                  >
+                    {headerExpanded ? (
+                      <KeyboardArrowUpRoundedIcon fontSize="small" />
+                    ) : (
+                      <KeyboardArrowDownRoundedIcon fontSize="small" />
+                    )}
+                  </IconButton>
+                </Tooltip>
+              </Stack>
+            </Stack>
+
+            <Collapse in={headerExpanded} timeout="auto" unmountOnExit>
+              <Stack spacing={1.25} sx={{ mt: 1.5 }}>
+                <Divider sx={{ borderColor: "#e6ebf2" }} />
+
+                {/* Controles organizados por función */}
+                <Stack
+                  direction={{ xs: "column", xl: "row" }}
+                  spacing={1.25}
+                  alignItems="stretch"
+                >
+                  {/* Consulta */}
+                  <Box
+                    sx={{
+                      flex: 1.35,
+                      minWidth: 0,
+                      p: 1.25,
+                      borderRadius: 2.5,
+                      border: "1px solid #e0e7f0",
+                      bgcolor: "#f8fafc",
+                    }}
+                  >
+                    <Typography
+                      variant="overline"
+                      sx={{
+                        display: "block",
+                        mb: 0.8,
+                        color: "#51657d",
+                        fontWeight: 900,
+                        fontSize: 10.5,
+                        lineHeight: 1,
+                        letterSpacing: 0.8,
+                      }}
+                    >
+                      Consulta y rango
+                    </Typography>
+
+                    <Stack
+                      direction={{ xs: "column", sm: "row" }}
+                      spacing={1}
+                      alignItems={{ xs: "stretch", sm: "center" }}
+                    >
+                      <TextField
+                        select
+                        size="small"
+                        label="Mes principal"
+                        value={selectedMonth}
+                        onChange={(e) => setSelectedMonth(e.target.value)}
+                        sx={{ minWidth: { xs: "100%", sm: 185 } }}
+                        disabled={registroLoading}
+                      >
+                        {monthOptions.map((option) => (
+                          <MenuItem key={option.key} value={option.key}>
+                            {option.label}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+
+                      <TextField
+                        size="small"
+                        label="Desde"
+                        type="date"
+                        value={rangeFrom}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          if (
+                            value &&
+                            (value < windowRange.from || value > windowRange.to)
+                          )
+                            return;
+                          setRangeFrom(value);
+                          if (value && rangeTo && value > rangeTo) {
+                            setRangeTo(value);
+                          }
+                        }}
+                        InputLabelProps={{ shrink: true }}
+                        inputProps={{
+                          min: windowRange.from,
+                          max: windowRange.to,
+                        }}
+                        sx={{ minWidth: { xs: "100%", sm: 150 } }}
+                        disabled={registroLoading}
+                      />
+
+                      <TextField
+                        size="small"
+                        label="Hasta"
+                        type="date"
+                        value={rangeTo}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          if (
+                            value &&
+                            (value < windowRange.from || value > windowRange.to)
+                          )
+                            return;
+                          setRangeTo(value);
+                          if (value && rangeFrom && value < rangeFrom) {
+                            setRangeFrom(value);
+                          }
+                        }}
+                        InputLabelProps={{ shrink: true }}
+                        inputProps={{
+                          min: windowRange.from,
+                          max: windowRange.to,
+                        }}
+                        sx={{ minWidth: { xs: "100%", sm: 150 } }}
+                        disabled={registroLoading}
+                      />
+
+                      <Tooltip arrow title="Restablecer el rango completo de los dos meses">
+                        <span>
+                          <IconButton
+                            onClick={resetRangeToWindow}
+                            disabled={registroLoading}
+                            aria-label="Restablecer rango"
+                            sx={{
+                              width: 40,
+                              height: 40,
+                              border: "1px solid #b9c8dc",
+                              bgcolor: "#ffffff",
+                              color: "#245ea8",
+                              flexShrink: 0,
+                              "&:hover": {
+                                bgcolor: "#eef5ff",
+                                borderColor: "#75a4df",
+                              },
+                            }}
+                          >
+                            <RestartAltRoundedIcon fontSize="small" />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+                    </Stack>
+                  </Box>
+
+                  {/* Factores */}
+                  <Box
+                    sx={{
+                      flex: 1,
+                      minWidth: 0,
+                      p: 1.25,
+                      borderRadius: 2.5,
+                      border: "1px solid #e0e7f0",
+                      bgcolor: "#fbfaf7",
+                    }}
+                  >
+                    <Typography
+                      variant="overline"
+                      sx={{
+                        display: "block",
+                        mb: 0.8,
+                        color: "#6b6252",
+                        fontWeight: 900,
+                        fontSize: 10.5,
+                        lineHeight: 1,
+                        letterSpacing: 0.8,
+                      }}
+                    >
+                      Factores por mes
+                    </Typography>
+
+                    <Stack
+                      direction={{ xs: "column", sm: "row" }}
+                      spacing={1}
+                      alignItems={{ xs: "stretch", sm: "center" }}
+                    >
+                      <TextField
+                        select
+                        size="small"
+                        label="Factores de"
+                        value={factorEditMonth}
+                        onChange={(e) => setFactorEditMonth(e.target.value)}
+                        sx={{ minWidth: { xs: "100%", sm: 165 } }}
+                        disabled={registroLoading}
+                      >
+                        {windowMonths.map((month) => (
+                          <MenuItem key={month} value={month}>
+                            {formatMonthLabel(month)}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+
+                      <TextField
+                        size="small"
+                        label="Factor TK402"
+                        onBlur={flushPendingSave}
+                        value={factor402}
+                        onChange={(e) =>
+                          updateFactorForMonth(
+                            factorEditMonth,
+                            "factor402",
+                            e.target.value
+                          )
+                        }
+                        sx={{ minWidth: { xs: "100%", sm: 135 } }}
+                        disabled={registroLoading}
+                      />
+
+                      <TextField
+                        size="small"
+                        label="Factor 801A/B"
+                        onBlur={flushPendingSave}
+                        value={factor801}
+                        onChange={(e) =>
+                          updateFactorForMonth(
+                            factorEditMonth,
+                            "factor801",
+                            e.target.value
+                          )
+                        }
+                        sx={{ minWidth: { xs: "100%", sm: 145 } }}
+                        disabled={registroLoading}
+                      />
+                    </Stack>
+                  </Box>
+
+                  {/* Acciones */}
+                  <Box
+                    sx={{
+                      minWidth: { xs: "100%", xl: 142 },
+                      p: 1.25,
+                      borderRadius: 2.5,
+                      border: "1px solid #e0e7f0",
+                      bgcolor: "#f8fafc",
+                      display: "flex",
+                      flexDirection: "column",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <Typography
+                      variant="overline"
+                      sx={{
+                        display: "block",
+                        mb: 0.8,
+                        color: "#51657d",
+                        fontWeight: 900,
+                        fontSize: 10.5,
+                        lineHeight: 1,
+                        letterSpacing: 0.8,
+                      }}
+                    >
+                      Acciones
+                    </Typography>
+
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <Tooltip
+                        arrow
+                        title="Copiar la tabla visible en formato compatible con Excel"
+                      >
+                        <span>
+                          <IconButton
+                            onClick={copyTable}
+                            disabled={registroLoading}
+                            aria-label="Copiar tabla"
+                            sx={{
+                              width: 40,
+                              height: 40,
+                              border: "1px solid #1976d2",
+                              bgcolor: "#1976d2",
+                              color: "#ffffff",
+                              boxShadow:
+                                "0 5px 12px rgba(25, 118, 210, 0.18)",
+                              "&:hover": {
+                                bgcolor: "#125da8",
+                              },
+                            }}
+                          >
+                            <ContentCopyRoundedIcon fontSize="small" />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+
+                      <Tooltip arrow title="Agregar un día manualmente">
+                        <span>
+                          <IconButton
+                            color="primary"
+                            onClick={addDay}
+                            disabled={registroLoading}
+                            aria-label="Agregar día"
+                            sx={{
+                              width: 40,
+                              height: 40,
+                              border: "1px solid #1976d2",
+                              bgcolor: "#ffffff",
+                              color: "#1976d2",
+                              "&:hover": {
+                                bgcolor: "#eef6ff",
+                              },
+                            }}
+                          >
+                            <AddCircleOutlineRoundedIcon fontSize="small" />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+                    </Stack>
+                  </Box>
+                </Stack>
+              </Stack>
+            </Collapse>
+          </Stack>
+        </Paper>
+
+        <Paper
+          elevation={0}
+          sx={{
+            mb: 1.25,
+            px: 1.4,
+            py: 1,
+            borderRadius: 2.75,
+            border: "1px solid #dde3ef",
+            bgcolor: "#ffffff",
+            boxShadow: "0 5px 16px rgba(15, 42, 78, 0.035)",
+          }}
+        >
+          <Stack
+            direction="row"
+            alignItems="center"
+            justifyContent="space-between"
+            spacing={1}
+          >
+            <Box>
+              <Typography
+                variant="subtitle2"
+                fontWeight={900}
+                color="#17324d"
+                lineHeight={1.15}
+              >
+                Indicadores del rango
+              </Typography>
               <Typography
                 variant="caption"
                 color="text.secondary"
                 fontWeight={700}
-                sx={{ display: "block", mt: 0.55 }}
               >
-                Ventana operativa: {formatMonthLabel(twoMonthWindow.previous)} —{" "}
-                {formatMonthLabel(twoMonthWindow.current)}
+                {rangeFrom || windowRange.from} — {rangeTo || windowRange.to}
               </Typography>
             </Box>
 
-            <Stack
-              direction="row"
-              spacing={0.75}
-              alignItems="center"
-              justifyContent={{ xs: "flex-start", lg: "flex-end" }}
-              flexWrap="wrap"
-              useFlexGap
+            <Tooltip
+              arrow
+              title={
+                kpisExpanded
+                  ? "Ocultar indicadores para ampliar la tabla"
+                  : "Mostrar indicadores del rango"
+              }
             >
-              <ProfessionalTooltip
-                title="Estado de sincronización"
-                description={
-                  registroLoading
-                    ? "El módulo está consultando la información guardada en MongoDB."
-                    : `Estado actual: ${saveState}. Los cambios se guardan automáticamente.`
-                }
-                formula="Una sola operación de autoguardado para los meses modificados"
-              >
-                <Chip
-                  size="small"
-                  label={registroLoading ? "Cargando registro..." : saveState}
-                  color={
-                    saveState.startsWith("Guardando") || registroLoading
-                      ? "warning"
-                      : saveState === "Error guardando BD" ||
-                        saveState === "Sin conexión con BD"
-                        ? "error"
-                        : "success"
-                  }
-                  variant="outlined"
-                  sx={{
-                    cursor: "help",
-                    fontWeight: 750,
-                    bgcolor: "#ffffff",
-                  }}
-                />
-              </ProfessionalTooltip>
-
-              <ProfessionalTooltip
-                title="Catálogo de tanques"
-                description={
-                  tanquesError
-                    ? `No fue posible consultar el catálogo: ${tanquesError}.`
-                    : `Se encuentran disponibles ${tanqueOptions.length} tanques para seleccionar en las columnas de consumo por niveles.`
-                }
-                formula="El factor del tanque se carga automáticamente al seleccionarlo"
-              >
-                <Chip
-                  size="small"
-                  label={
-                    tanquesLoading
-                      ? "Cargando tanques..."
-                      : tanquesError || `${tanqueOptions.length} tanques`
-                  }
-                  color={tanquesError ? "warning" : "primary"}
-                  variant="outlined"
-                  sx={{
-                    cursor: "help",
-                    fontWeight: 750,
-                    bgcolor: "#ffffff",
-                  }}
-                />
-              </ProfessionalTooltip>
-
-              <ProfessionalTooltip
-                title="Ventana de análisis"
-                description={`La tabla contiene ${formatMonthLabel(
-                  twoMonthWindow.previous
-                )} y ${formatMonthLabel(
-                  twoMonthWindow.current
-                )}. Los acumulados responden al rango Desde/Hasta actualmente visible.`}
-                formula={`${rangeFrom || windowRange.from} → ${rangeTo || windowRange.to
-                  }`}
-              >
-                <Chip
-                  size="small"
-                  label={`${formatMonthLabel(
-                    twoMonthWindow.previous
-                  )} + ${formatMonthLabel(twoMonthWindow.current)}`}
-                  color="secondary"
-                  variant="outlined"
-                  sx={{
-                    cursor: "help",
-                    fontWeight: 750,
-                    bgcolor: "#ffffff",
-                  }}
-                />
-              </ProfessionalTooltip>
-
-              <ProfessionalTooltip
-                title={
-                  negativeValidation.incidentCount
-                    ? "Validación operativa con alertas"
-                    : "Validación operativa correcta"
-                }
-                description={
-                  negativeValidation.incidentCount
-                    ? `Se detectaron ${negativeValidation.incidentCount} secuencias de lectura inconsistentes en ${negativeValidation.affectedRows} fila(s) y ${negativeValidation.affectedDays} día(s) del rango visible. Las celdas rojas muestran el origen del cálculo.`
-                    : "No se detectaron consumos operativos negativos en las lecturas visibles."
-                }
-                formula={
-                  negativeValidation.incidentCount
-                    ? `${negativeValidation.negativeDailyTotals} TOTAL DÍA negativo(s) derivados de las lecturas marcadas`
-                    : `${rangeFrom || windowRange.from} → ${rangeTo || windowRange.to
-                    }`
-                }
-              >
-                <Chip
-                  size="small"
-                  label={
-                    negativeValidation.incidentCount
-                      ? `${negativeValidation.incidentCount} alerta(s) negativa(s)`
-                      : "Sin valores negativos"
-                  }
-                  color={negativeValidation.incidentCount ? "error" : "success"}
-                  variant={
-                    negativeValidation.incidentCount ? "filled" : "outlined"
-                  }
-                  sx={{
-                    cursor: "help",
-                    fontWeight: 850,
-                    ...(negativeValidation.incidentCount
-                      ? {
-                        boxShadow:
-                          "0 4px 12px rgba(211, 47, 47, 0.18)",
-                      }
-                      : {
-                        bgcolor: "#ffffff",
-                      }),
-                  }}
-                />
-              </ProfessionalTooltip>
-
-              <Button
-                variant="outlined"
+              <IconButton
                 size="small"
-                startIcon={<AssessmentOutlinedIcon sx={{ fontSize: 17 }} />}
-                onClick={() => setResumenOpen(true)}
-                disabled={registroLoading}
+                onClick={() => setKpisExpanded((prev) => !prev)}
+                aria-label={
+                  kpisExpanded
+                    ? "Contraer indicadores"
+                    : "Expandir indicadores"
+                }
                 sx={{
-                  height: 30,
-                  px: 1.5,
-                  color: "#0b376d",
-                  bgcolor: "#edf4fc",
-                  borderColor: "#b8cce4",
-                  textTransform: "none",
-                  fontWeight: 800,
-                  fontSize: 11.5,
-                  whiteSpace: "nowrap",
-                  flexShrink: 0,
-                  borderRadius: 1.8,
+                  width: 32,
+                  height: 32,
+                  border: "1px solid #c9d5e5",
+                  bgcolor: kpisExpanded
+                    ? c("#f8fafc", "#202d40")
+                    : c("#eef5ff", "#263b54"),
+                  color: "#245ea8",
                   "&:hover": {
-                    bgcolor: "#dce9f8",
-                    borderColor: "#245ea8",
+                    bgcolor: "#e8f1fd",
+                    borderColor: "#8fb4e3",
                   },
                 }}
               >
-                Análisis de fronteras
-              </Button>
-
-              <Tooltip
-                arrow
-                title={
-                  headerExpanded
-                    ? "Ocultar filtros, factores y acciones"
-                    : "Mostrar filtros, factores y acciones"
-                }
-              >
-                <IconButton
-                  size="small"
-                  onClick={() => setHeaderExpanded((prev) => !prev)}
-                  aria-label={
-                    headerExpanded
-                      ? "Contraer encabezado"
-                      : "Expandir encabezado"
-                  }
-                  sx={{
-                    width: 30,
-                    height: 30,
-                    ml: 0.25,
-                    border: "1px solid #c9d5e5",
-                    bgcolor: headerExpanded ? "#f8fafc" : "#eef5ff",
-                    color: "#245ea8",
-                    "&:hover": {
-                      bgcolor: "#e8f1fd",
-                      borderColor: "#8fb4e3",
-                    },
-                  }}
-                >
-                  {headerExpanded ? (
-                    <KeyboardArrowUpRoundedIcon fontSize="small" />
-                  ) : (
-                    <KeyboardArrowDownRoundedIcon fontSize="small" />
-                  )}
-                </IconButton>
-              </Tooltip>
-            </Stack>
+                {kpisExpanded ? (
+                  <KeyboardArrowUpRoundedIcon fontSize="small" />
+                ) : (
+                  <KeyboardArrowDownRoundedIcon fontSize="small" />
+                )}
+              </IconButton>
+            </Tooltip>
           </Stack>
 
-          <Collapse in={headerExpanded} timeout="auto" unmountOnExit>
-            <Stack spacing={1.25} sx={{ mt: 1.5 }}>
-              <Divider sx={{ borderColor: "#e6ebf2" }} />
-
-              {/* Controles organizados por función */}
-              <Stack
-                direction={{ xs: "column", xl: "row" }}
-                spacing={1.25}
-                alignItems="stretch"
-              >
-                {/* Consulta */}
-                <Box
-                  sx={{
-                    flex: 1.35,
-                    minWidth: 0,
-                    p: 1.25,
-                    borderRadius: 2.5,
-                    border: "1px solid #e0e7f0",
-                    bgcolor: "#f8fafc",
-                  }}
-                >
-                  <Typography
-                    variant="overline"
-                    sx={{
-                      display: "block",
-                      mb: 0.8,
-                      color: "#51657d",
-                      fontWeight: 900,
-                      fontSize: 10.5,
-                      lineHeight: 1,
-                      letterSpacing: 0.8,
-                    }}
-                  >
-                    Consulta y rango
-                  </Typography>
-
-                  <Stack
-                    direction={{ xs: "column", sm: "row" }}
-                    spacing={1}
-                    alignItems={{ xs: "stretch", sm: "center" }}
-                  >
-                    <TextField
-                      select
-                      size="small"
-                      label="Mes principal"
-                      value={selectedMonth}
-                      onChange={(e) => setSelectedMonth(e.target.value)}
-                      sx={{ minWidth: { xs: "100%", sm: 185 } }}
-                      disabled={registroLoading}
-                    >
-                      {monthOptions.map((option) => (
-                        <MenuItem key={option.key} value={option.key}>
-                          {option.label}
-                        </MenuItem>
-                      ))}
-                    </TextField>
-
-                    <TextField
-                      size="small"
-                      label="Desde"
-                      type="date"
-                      value={rangeFrom}
-                      onChange={(e) => {
-                        const value = e.target.value;
-                        if (
-                          value &&
-                          (value < windowRange.from || value > windowRange.to)
-                        )
-                          return;
-                        setRangeFrom(value);
-                        if (value && rangeTo && value > rangeTo) {
-                          setRangeTo(value);
-                        }
-                      }}
-                      InputLabelProps={{ shrink: true }}
-                      inputProps={{
-                        min: windowRange.from,
-                        max: windowRange.to,
-                      }}
-                      sx={{ minWidth: { xs: "100%", sm: 150 } }}
-                      disabled={registroLoading}
-                    />
-
-                    <TextField
-                      size="small"
-                      label="Hasta"
-                      type="date"
-                      value={rangeTo}
-                      onChange={(e) => {
-                        const value = e.target.value;
-                        if (
-                          value &&
-                          (value < windowRange.from || value > windowRange.to)
-                        )
-                          return;
-                        setRangeTo(value);
-                        if (value && rangeFrom && value < rangeFrom) {
-                          setRangeFrom(value);
-                        }
-                      }}
-                      InputLabelProps={{ shrink: true }}
-                      inputProps={{
-                        min: windowRange.from,
-                        max: windowRange.to,
-                      }}
-                      sx={{ minWidth: { xs: "100%", sm: 150 } }}
-                      disabled={registroLoading}
-                    />
-
-                    <Tooltip arrow title="Restablecer el rango completo de los dos meses">
-                      <span>
-                        <IconButton
-                          onClick={resetRangeToWindow}
-                          disabled={registroLoading}
-                          aria-label="Restablecer rango"
-                          sx={{
-                            width: 40,
-                            height: 40,
-                            border: "1px solid #b9c8dc",
-                            bgcolor: "#ffffff",
-                            color: "#245ea8",
-                            flexShrink: 0,
-                            "&:hover": {
-                              bgcolor: "#eef5ff",
-                              borderColor: "#75a4df",
-                            },
-                          }}
-                        >
-                          <RestartAltRoundedIcon fontSize="small" />
-                        </IconButton>
-                      </span>
-                    </Tooltip>
-                  </Stack>
-                </Box>
-
-                {/* Factores */}
-                <Box
-                  sx={{
-                    flex: 1,
-                    minWidth: 0,
-                    p: 1.25,
-                    borderRadius: 2.5,
-                    border: "1px solid #e0e7f0",
-                    bgcolor: "#fbfaf7",
-                  }}
-                >
-                  <Typography
-                    variant="overline"
-                    sx={{
-                      display: "block",
-                      mb: 0.8,
-                      color: "#6b6252",
-                      fontWeight: 900,
-                      fontSize: 10.5,
-                      lineHeight: 1,
-                      letterSpacing: 0.8,
-                    }}
-                  >
-                    Factores por mes
-                  </Typography>
-
-                  <Stack
-                    direction={{ xs: "column", sm: "row" }}
-                    spacing={1}
-                    alignItems={{ xs: "stretch", sm: "center" }}
-                  >
-                    <TextField
-                      select
-                      size="small"
-                      label="Factores de"
-                      value={factorEditMonth}
-                      onChange={(e) => setFactorEditMonth(e.target.value)}
-                      sx={{ minWidth: { xs: "100%", sm: 165 } }}
-                      disabled={registroLoading}
-                    >
-                      {windowMonths.map((month) => (
-                        <MenuItem key={month} value={month}>
-                          {formatMonthLabel(month)}
-                        </MenuItem>
-                      ))}
-                    </TextField>
-
-                    <TextField
-                      size="small"
-                      label="Factor TK402"
-                      value={factor402}
-                      onChange={(e) =>
-                        updateFactorForMonth(
-                          factorEditMonth,
-                          "factor402",
-                          e.target.value
-                        )
-                      }
-                      sx={{ minWidth: { xs: "100%", sm: 135 } }}
-                      disabled={registroLoading}
-                    />
-
-                    <TextField
-                      size="small"
-                      label="Factor 801A/B"
-                      value={factor801}
-                      onChange={(e) =>
-                        updateFactorForMonth(
-                          factorEditMonth,
-                          "factor801",
-                          e.target.value
-                        )
-                      }
-                      sx={{ minWidth: { xs: "100%", sm: 145 } }}
-                      disabled={registroLoading}
-                    />
-                  </Stack>
-                </Box>
-
-                {/* Acciones */}
-                <Box
-                  sx={{
-                    minWidth: { xs: "100%", xl: 142 },
-                    p: 1.25,
-                    borderRadius: 2.5,
-                    border: "1px solid #e0e7f0",
-                    bgcolor: "#f8fafc",
-                    display: "flex",
-                    flexDirection: "column",
-                    justifyContent: "space-between",
-                  }}
-                >
-                  <Typography
-                    variant="overline"
-                    sx={{
-                      display: "block",
-                      mb: 0.8,
-                      color: "#51657d",
-                      fontWeight: 900,
-                      fontSize: 10.5,
-                      lineHeight: 1,
-                      letterSpacing: 0.8,
-                    }}
-                  >
-                    Acciones
-                  </Typography>
-
-                  <Stack direction="row" spacing={1} alignItems="center">
-                    <Tooltip
-                      arrow
-                      title="Copiar la tabla visible en formato compatible con Excel"
-                    >
-                      <span>
-                        <IconButton
-                          onClick={copyTable}
-                          disabled={registroLoading}
-                          aria-label="Copiar tabla"
-                          sx={{
-                            width: 40,
-                            height: 40,
-                            border: "1px solid #1976d2",
-                            bgcolor: "#1976d2",
-                            color: "#ffffff",
-                            boxShadow:
-                              "0 5px 12px rgba(25, 118, 210, 0.18)",
-                            "&:hover": {
-                              bgcolor: "#125da8",
-                            },
-                          }}
-                        >
-                          <ContentCopyRoundedIcon fontSize="small" />
-                        </IconButton>
-                      </span>
-                    </Tooltip>
-
-                    <Tooltip arrow title="Agregar un día manualmente">
-                      <span>
-                        <IconButton
-                          color="primary"
-                          onClick={addDay}
-                          disabled={registroLoading}
-                          aria-label="Agregar día"
-                          sx={{
-                            width: 40,
-                            height: 40,
-                            border: "1px solid #1976d2",
-                            bgcolor: "#ffffff",
-                            color: "#1976d2",
-                            "&:hover": {
-                              bgcolor: "#eef6ff",
-                            },
-                          }}
-                        >
-                          <AddCircleOutlineRoundedIcon fontSize="small" />
-                        </IconButton>
-                      </span>
-                    </Tooltip>
-                  </Stack>
-                </Box>
-              </Stack>
-            </Stack>
-          </Collapse>
-        </Stack>
-      </Paper>
-
-      <Paper
-        elevation={0}
-        sx={{
-          mb: 1.25,
-          px: 1.4,
-          py: 1,
-          borderRadius: 2.75,
-          border: "1px solid #dde3ef",
-          bgcolor: "#ffffff",
-          boxShadow: "0 5px 16px rgba(15, 42, 78, 0.035)",
-        }}
-      >
-        <Stack
-          direction="row"
-          alignItems="center"
-          justifyContent="space-between"
-          spacing={1}
-        >
-          <Box>
-            <Typography
-              variant="subtitle2"
-              fontWeight={900}
-              color="#17324d"
-              lineHeight={1.15}
-            >
-              Indicadores del rango
-            </Typography>
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              fontWeight={700}
-            >
-              {rangeFrom || windowRange.from} — {rangeTo || windowRange.to}
-            </Typography>
-          </Box>
-
-          <Tooltip
-            arrow
-            title={
-              kpisExpanded
-                ? "Ocultar indicadores para ampliar la tabla"
-                : "Mostrar indicadores del rango"
-            }
-          >
-            <IconButton
-              size="small"
-              onClick={() => setKpisExpanded((prev) => !prev)}
-              aria-label={
-                kpisExpanded
-                  ? "Contraer indicadores"
-                  : "Expandir indicadores"
-              }
+          <Collapse in={kpisExpanded} timeout="auto" unmountOnExit>
+            <Stack
+              direction={{ xs: "column", md: "row" }}
+              spacing={1.0}
               sx={{
-                width: 32,
-                height: 32,
-                border: "1px solid #c9d5e5",
-                bgcolor: kpisExpanded ? "#f8fafc" : "#eef5ff",
-                color: "#245ea8",
-                "&:hover": {
-                  bgcolor: "#e8f1fd",
-                  borderColor: "#8fb4e3",
-                },
+                mt: 1.1,
+                overflowX: "auto",
+                pb: 0.35,
               }}
             >
-              {kpisExpanded ? (
-                <KeyboardArrowUpRoundedIcon fontSize="small" />
-              ) : (
-                <KeyboardArrowDownRoundedIcon fontSize="small" />
-              )}
-            </IconButton>
-          </Tooltip>
-        </Stack>
+              <Kpi
+                title="Acum REN Totalizador"
+                value={fmt(totals.renConsumo, 2)}
+                tooltip={KPI_TOOLTIPS.renConsumo}
+                alert={negativeValidation.accumulatedCells.renConsumo}
+              />
+              <Kpi
+                title="Acum Prod Totalizador"
+                value={fmt(totals.prodTotal, 2)}
+                tooltip={KPI_TOOLTIPS.prodTotal}
+                alert={negativeValidation.accumulatedCells.prodTotal}
+              />
+              <Kpi
+                title="Acum Flujómetro FDE"
+                value={fmt(totals.fdeTotal, 2)}
+                tooltip={KPI_TOOLTIPS.fdeTotal}
+                alert={negativeValidation.accumulatedCells.fdeTotal}
+              />
+              <Kpi
+                title="Acum TK402A/B"
+                value={fmt(totals.tk402Total, 2)}
+                tooltip={KPI_TOOLTIPS.tk402Total}
+                alert={negativeValidation.accumulatedCells.tk402Total}
+              />
+              {/* <Kpi title="Acumulado REN niveles" value={fmt(totals.renNivelTotal, 2)} /> */}
+              <Kpi
+                title="Acum Traslado 801A/B"
+                value={fmt(totals.ab801Total, 2)}
+                tooltip={KPI_TOOLTIPS.ab801Total}
+                alert={negativeValidation.accumulatedCells.ab801Total}
+              />
+              <Kpi
+                title="Dif REN/Niveles"
+                value={fmt(totals.difRenNiveles, 2)}
+                tooltip={KPI_TOOLTIPS.difRenNiveles}
+              />
+              <Kpi
+                title="% ERROR REN/Niveles"
+                value={fmtPct(totals.errorRenNivelesPct)}
+                tooltip={KPI_TOOLTIPS.errorRenNivelesPct}
+              />
+              <Kpi
+                title="% ERROR PROD/TK402"
+                value={fmtPct(totals.errorTrasladoPct)}
+                tooltip={KPI_TOOLTIPS.errorTrasladoPct}
+              />
+              <Kpi
+                title="% ERROR Totalizadores"
+                value={fmtPct(totals.errorTotalizadoresPct)}
+                tooltip={KPI_TOOLTIPS.errorTotalizadoresPct}
+              />
+              <Kpi
+                title="Fc por totalizador"
+                value={fmt(totals.fcPorTotalizador, 4)}
+                tooltip={KPI_TOOLTIPS.fcPorTotalizador}
+              />
+              <Kpi
+                title="Fc REN/Niveles"
+                value={fmt(totals.fcRenNiveles, 4)}
+                tooltip={KPI_TOOLTIPS.fcRenNiveles}
+              />
+            </Stack>
+          </Collapse>
+        </Paper>
 
-        <Collapse in={kpisExpanded} timeout="auto" unmountOnExit>
-          <Stack
-            direction={{ xs: "column", md: "row" }}
-            spacing={1.0}
+        <Paper elevation={0} sx={{ borderRadius: 3, border: "1px solid #dde3ef", overflow: "hidden" }}>
+          <Box
+            className="tableWrap"
             sx={{
-              mt: 1.1,
-              overflowX: "auto",
-              pb: 0.35,
+              maxHeight:
+                headerExpanded && kpisExpanded
+                  ? "calc(100vh - 455px)"
+                  : headerExpanded
+                    ? "calc(100vh - 330px)"
+                    : kpisExpanded
+                      ? "calc(100vh - 335px)"
+                      : "calc(100vh - 215px)",
+              transition: "max-height 220ms ease",
             }}
           >
-            <Kpi
-              title="Acum REN Totalizador"
-              value={fmt(totals.renConsumo, 2)}
-              tooltip={KPI_TOOLTIPS.renConsumo}
-              alert={negativeValidation.accumulatedCells.renConsumo}
-            />
-            <Kpi
-              title="Acum Prod Totalizador"
-              value={fmt(totals.prodTotal, 2)}
-              tooltip={KPI_TOOLTIPS.prodTotal}
-              alert={negativeValidation.accumulatedCells.prodTotal}
-            />
-            <Kpi
-              title="Acum Flujómetro FDE"
-              value={fmt(totals.fdeTotal, 2)}
-              tooltip={KPI_TOOLTIPS.fdeTotal}
-              alert={negativeValidation.accumulatedCells.fdeTotal}
-            />
-            <Kpi
-              title="Acum TK402A/B"
-              value={fmt(totals.tk402Total, 2)}
-              tooltip={KPI_TOOLTIPS.tk402Total}
-              alert={negativeValidation.accumulatedCells.tk402Total}
-            />
-            {/* <Kpi title="Acumulado REN niveles" value={fmt(totals.renNivelTotal, 2)} /> */}
-            <Kpi
-              title="Acum Traslado 801A/B"
-              value={fmt(totals.ab801Total, 2)}
-              tooltip={KPI_TOOLTIPS.ab801Total}
-              alert={negativeValidation.accumulatedCells.ab801Total}
-            />
-            <Kpi
-              title="Dif REN/Niveles"
-              value={fmt(totals.difRenNiveles, 2)}
-              tooltip={KPI_TOOLTIPS.difRenNiveles}
-            />
-            <Kpi
-              title="% ERROR REN/Niveles"
-              value={fmtPct(totals.errorRenNivelesPct)}
-              tooltip={KPI_TOOLTIPS.errorRenNivelesPct}
-            />
-            <Kpi
-              title="% ERROR PROD/TK402"
-              value={fmtPct(totals.errorTrasladoPct)}
-              tooltip={KPI_TOOLTIPS.errorTrasladoPct}
-            />
-            <Kpi
-              title="% ERROR Totalizadores"
-              value={fmtPct(totals.errorTotalizadoresPct)}
-              tooltip={KPI_TOOLTIPS.errorTotalizadoresPct}
-            />
-            <Kpi
-              title="Fc por totalizador"
-              value={fmt(totals.fcPorTotalizador, 4)}
-              tooltip={KPI_TOOLTIPS.fcPorTotalizador}
-            />
-            <Kpi
-              title="Fc REN/Niveles"
-              value={fmt(totals.fcRenNiveles, 4)}
-              tooltip={KPI_TOOLTIPS.fcRenNiveles}
-            />
-          </Stack>
-        </Collapse>
-      </Paper>
-
-      <Paper elevation={0} sx={{ borderRadius: 3, border: "1px solid #dde3ef", overflow: "hidden" }}>
-        <Box
-          className="tableWrap"
-          sx={{
-            maxHeight:
-              headerExpanded && kpisExpanded
-                ? "calc(100vh - 455px)"
-                : headerExpanded
-                  ? "calc(100vh - 330px)"
-                  : kpisExpanded
-                    ? "calc(100vh - 335px)"
-                    : "calc(100vh - 215px)",
-            transition: "max-height 220ms ease",
-          }}
-        >
-          <table className="excelTable">
-            <thead>
-              <tr>
-                {groupHeaders.map((g) => (
-                  <th key={g.label} colSpan={g.span} className={`groupHeader ${g.className}`}>
-                    {g.label === "Factor TK402"
-                      ? "Factor TK402 por mes"
-                      : g.label === "801A/B"
-                        ? "801A/B · factor por mes"
-                        : g.label}
-                  </th>
-                ))}
-              </tr>
-              <tr>
-                {visualColumns.map((col) => (
-                  <th key={col.key} style={{ minWidth: col.w }} className={col.formula ? "formulaHead" : ""}>
-                    {col.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {visibleRows.length === 0 && (
+            <table className="excelTable">
+              <thead>
                 <tr>
-                  <td colSpan={visualColumns.length} className="emptyCell">
-                    {registroLoading ? "Cargando información del mes..." : "No hay filas para el rango seleccionado."}
-                  </td>
-                </tr>
-              )}
-
-              {visibleGroups.map((group) => (
-                <React.Fragment key={group.key}>
-                  {group.items.map(({ row, originalIndex }) => (
-                    <tr
-                      key={row.id || originalIndex}
-                      className={
-                        negativeValidation.rowsWithAlert[originalIndex]
-                          ? "rowWithNegativeAlert"
-                          : ""
-                      }
-                    >
-                      {visualColumns.map((col, colIndex) => {
-                        const formulaAlert =
-                          negativeValidation.formulaCells[
-                          `${originalIndex}:${col.key}`
-                          ];
-                        const value = col.formula ? calc(row, col.key) : "";
-
-                        return (
-                          <td
-                            key={col.key}
-                            style={{ minWidth: col.w }}
-                            className={[
-                              col.formula ? "formulaCell" : "editableCell",
-                              formulaAlert ? "negativeFormulaCell" : "",
-                            ]
-                              .filter(Boolean)
-                              .join(" ")}
-                          >
-                            {col.formula ? (
-                              formulaAlert ? (
-                                <ProfessionalTooltip
-                                  title={formulaAlert.title}
-                                  description={formulaAlert.description}
-                                  formula={formulaAlert.formula}
-                                  placement="top"
-                                >
-                                  <span className="alertCellContent">
-                                    {fmtFormula(value, col)}
-                                  </span>
-                                </ProfessionalTooltip>
-                              ) : (
-                                fmtFormula(value, col)
-                              )
-                            ) : (
-                              renderInput(row, originalIndex, col, colIndex)
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
+                  {groupHeaders.map((g) => (
+                    <th key={g.label} colSpan={g.span} className={`groupHeader ${g.className}`}>
+                      {g.label === "Factor TK402"
+                        ? "Factor TK402 por mes"
+                        : g.label === "801A/B"
+                          ? "801A/B · factor por mes"
+                          : g.label}
+                    </th>
                   ))}
-                  {renderTotalRow(group)}
-                </React.Fragment>
-              ))}
-
-              <tr className="accRow">
-                {visualColumns.map((col, index) => {
-                  const accumulatedAlert =
-                    negativeValidation.accumulatedCells[col.key];
-
-                  return (
-                    <td
-                      key={col.key}
-                      style={{ minWidth: col.w }}
-                      className={[
-                        col.formula ? "formulaCell" : "",
-                        accumulatedAlert ? "negativeAccumulatedCell" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                    >
-                      {index === 0 ? (
-                        "ACUMULADO"
-                      ) : accumulatedAlert ? (
-                        <ProfessionalTooltip
-                          title={accumulatedAlert.title}
-                          description={accumulatedAlert.description}
-                          formula={accumulatedAlert.formula}
-                          placement="top"
-                        >
-                          <span className="alertCellContent">
-                            {fmtFormula(totals[col.key], col)}
-                          </span>
-                        </ProfessionalTooltip>
-                      ) : totals[col.key] !== undefined ? (
-                        fmtFormula(totals[col.key], col)
-                      ) : (
-                        ""
-                      )}
+                </tr>
+                <tr>
+                  {visualColumns.map((col) => (
+                    <th key={col.key} style={{ minWidth: col.w }} className={col.formula ? "formulaHead" : ""}>
+                      {col.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRows.length === 0 && (
+                  <tr>
+                    <td colSpan={visualColumns.length} className="emptyCell">
+                      {registroLoading ? "Cargando información del mes..." : "No hay filas para el rango seleccionado."}
                     </td>
-                  );
-                })}
-              </tr>
-            </tbody>
-          </table>
-        </Box>
-      </Paper>
+                  </tr>
+                )}
 
-      <style>{`
+                {visibleGroups.map((group) => (
+                  <React.Fragment key={group.key}>
+                    {group.items.map(({ row, originalIndex }) => (
+                      <tr
+                        key={row.id || originalIndex}
+                        className={
+                          negativeValidation.rowsWithAlert[originalIndex]
+                            ? "rowWithNegativeAlert"
+                            : ""
+                        }
+                      >
+                        {visualColumns.map((col, colIndex) => {
+
+                          if (col.diaria) {
+                            return (
+                              <td
+                                key={col.key}
+                                className="formulaCell"
+                              />
+                            );
+                          }
+
+                          const formulaAlert =
+                            negativeValidation.formulaCells[
+                            `${originalIndex}:${col.key}`
+                            ];
+                          const value = col.formula ? calc(row, col.key) : "";
+
+                          return (
+                            <td
+                              key={col.key}
+                              style={{ minWidth: col.w }}
+                              className={[
+                                col.formula ? "formulaCell" : "editableCell",
+                                formulaAlert ? "negativeFormulaCell" : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" ")}
+                            >
+                              {col.formula ? (
+                                formulaAlert ? (
+                                  <ProfessionalTooltip
+                                    title={formulaAlert.title}
+                                    description={formulaAlert.description}
+                                    formula={formulaAlert.formula}
+                                    placement="top"
+                                  >
+                                    <span className="alertCellContent">
+                                      {fmtFormula(value, col)}
+                                    </span>
+                                  </ProfessionalTooltip>
+                                ) : (
+                                  fmtFormula(value, col)
+                                )
+                              ) : (
+                                renderInput(row, originalIndex, col, colIndex)
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                    {renderTotalRow(group)}
+                  </React.Fragment>
+                ))}
+
+                <tr className="accRow">
+                  {visualColumns.map((col, index) => {
+                    const accumulatedAlert =
+                      negativeValidation.accumulatedCells[col.key];
+
+                    return (
+                      <td
+                        key={col.key}
+                        style={{ minWidth: col.w }}
+                        className={[
+                          col.formula ? "formulaCell" : "",
+                          accumulatedAlert ? "negativeAccumulatedCell" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                      >
+                        {index === 0 ? (
+                          "ACUMULADO"
+                        ) : accumulatedAlert ? (
+                          <ProfessionalTooltip
+                            title={accumulatedAlert.title}
+                            description={accumulatedAlert.description}
+                            formula={accumulatedAlert.formula}
+                            placement="top"
+                          >
+                            <span className="alertCellContent">
+                              {fmtFormula(totals[col.key], col)}
+                            </span>
+                          </ProfessionalTooltip>
+                        ) : totals[col.key] !== undefined ? (
+                          fmtFormula(totals[col.key], col)
+                        ) : (
+                          ""
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              </tbody>
+            </table>
+          </Box>
+        </Paper>
+
+        <style>{`
         .tableWrap {
           max-height: calc(100vh - 330px);
           overflow: auto;
@@ -3095,8 +3431,137 @@ export default function SeguimientoTotalizadoresU400({
           font-weight: 700;
           background: #f8fafc;
         }
+          .u400-dark .tableWrap {
+  background: #1b2637;
+}
+
+.u400-dark .excelTable {
+  background: #1b2637;
+  color: #f1f5f9;
+}
+
+.u400-dark .excelTable th,
+.u400-dark .excelTable td {
+  border-color: #344359;
+}
+
+.u400-dark .excelTable thead th {
+  color: #f1f5f9;
+}
+
+.u400-dark .excelTable thead tr:nth-of-type(2) th {
+  background: #263346;
+}
+
+.u400-dark .gBlue {
+  background: #203b59;
+}
+
+.u400-dark .gGreen {
+  background: #20483b;
+}
+
+.u400-dark .gYellow {
+  background: #51472b;
+}
+
+.u400-dark .gFde {
+  background: #204b50;
+}
+
+.u400-dark .gPurple {
+  background: #43365d;
+}
+
+.u400-dark .gOrange {
+  background: #593d2b;
+}
+
+.u400-dark .gRed {
+  background: #592d39;
+}
+
+.u400-dark .gTeal {
+  background: #204d49;
+}
+
+.u400-dark .formulaHead {
+  background: #303f55 !important;
+}
+
+.u400-dark .excelInput {
+  background: #1b2637;
+  color: #f1f5f9;
+  color-scheme: dark;
+}
+
+.u400-dark .excelInput option {
+  background: #1b2637;
+  color: #f1f5f9;
+}
+
+.u400-dark .excelInput:disabled {
+  background: #263346;
+  color: #a8b7ca;
+}
+
+.u400-dark .excelInput:focus {
+  background: #3b3825;
+  box-shadow: inset 0 0 0 2px #90caf9;
+}
+
+.u400-dark .formulaCell {
+  background: #243246;
+  color: #dbeafe;
+}
+
+.u400-dark .negativeInput {
+  background: #492632 !important;
+  color: #fecaca !important;
+}
+
+.u400-dark .negativeInput:focus {
+  background: #592d39 !important;
+}
+
+.u400-dark .negativeFormulaCell {
+  background: #502a34 !important;
+  color: #fecaca !important;
+}
+
+.u400-dark .negativeDailyCell {
+  background: #642f38 !important;
+  color: #fecaca !important;
+}
+
+.u400-dark .negativeAccumulatedCell {
+  background: #7f1d1d !important;
+  color: #ffffff !important;
+}
+
+.u400-dark .totalRow td {
+  background: #243d59;
+  color: #dbeafe;
+}
+
+.u400-dark .accRow td {
+  background: #284566;
+  color: #ffffff;
+}
+
+.u400-dark .editableCell:hover .excelInput:not(:focus):not(:disabled) {
+  background: #26374d;
+}
+
+.u400-dark .emptyCell {
+  background: #202d40;
+  color: #a8b7ca;
+}
+
       `}</style>
-    </Box>
+      </Box>
+    </ThemeProvider>
+
   );
 }
 
@@ -3204,6 +3669,11 @@ function ProfessionalTooltip({
 }
 
 function Kpi({ title, value, tooltip, alert }) {
+  const theme = useTheme();
+  const darkMode = theme.palette.mode === "dark";
+
+  const c = (light, dark) => (darkMode ? dark : light);
+
   const activeTooltip = alert || tooltip;
 
   const card = (
@@ -3214,35 +3684,66 @@ function Kpi({ title, value, tooltip, alert }) {
         flex: 1,
         p: 1.5,
         borderRadius: 2.5,
-        border: alert ? "1px solid #ef4444" : "1px solid #dde3ef",
-        bgcolor: alert ? "#fff1f2" : "#ffffff",
+
+        border: alert
+          ? "1px solid #ef4444"
+          : c(
+            "1px solid #dde3ef",
+            "1px solid #344359"
+          ),
+
+        bgcolor: alert
+          ? c("#fff1f2", "#492632")
+          : c("#ffffff", "#1b2637"),
+
         cursor: activeTooltip ? "help" : "default",
-        boxShadow: alert ? "0 6px 18px rgba(220, 38, 38, 0.10)" : "none",
+
+        boxShadow: alert
+          ? "0 6px 18px rgba(220, 38, 38, 0.10)"
+          : "none",
+
         transition:
-          "transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease",
+          "transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease, background-color 180ms ease",
+
         "&:hover": activeTooltip
           ? {
             transform: "translateY(-1px)",
-            borderColor: alert ? "#dc2626" : "#b9c8dc",
+
+            borderColor: alert
+              ? "#dc2626"
+              : c("#b9c8dc", "#49617d"),
+
             boxShadow: alert
               ? "0 8px 22px rgba(220, 38, 38, 0.16)"
-              : "0 6px 18px rgba(30, 64, 175, 0.08)",
+              : c(
+                "0 6px 18px rgba(30, 64, 175, 0.08)",
+                "0 6px 18px rgba(0, 0, 0, 0.20)"
+              ),
           }
           : undefined,
       }}
     >
       <Typography
         variant="caption"
-        color={alert ? "#991b1b" : "text.secondary"}
+        color={
+          alert
+            ? c("#991b1b", "#fecaca")
+            : "text.secondary"
+        }
         fontWeight={800}
       >
         {alert ? "⚠ " : ""}
         {title}
       </Typography>
+
       <Typography
         variant="h6"
         fontWeight={900}
-        color={alert ? "#991b1b" : "#12345b"}
+        color={
+          alert
+            ? c("#991b1b", "#fecaca")
+            : c("#12345b", "#ffffff")
+        }
         lineHeight={1.2}
       >
         {value || "0"}

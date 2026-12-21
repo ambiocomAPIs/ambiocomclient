@@ -14,6 +14,9 @@ import SearchIcon from "@mui/icons-material/Search";
 import Swal from "sweetalert2";
 
 import DownloadIcon from "@mui/icons-material/Download";
+import DateRangeIcon from "@mui/icons-material/DateRange";
+import ModalReporteAnalisisAgua from "./Modal_Laboratorio/TablaAguaAmbiocomModal";
+
 import { exportAnalisisAguaExcel } from "./utils_laboratorio/ExportAnalisisAguaExcel";
 
 const API_URL = "https://ambiocomserver.onrender.com/api/agua-analisis";
@@ -362,10 +365,9 @@ export default function TablaAguaAmbiocom() {
   const [fechaConsulta, setFechaConsulta] = useState(draft.fechaConsulta || "");
   const [fechaRegistro, setFechaRegistro] = useState(draft.fechaRegistro || "");
   const [compareMode, setCompareMode] = useState(draft.compareMode || false);
-  const [previousDayData, setPreviousDayData] = useState(
-    draft.previousDayData || createInitialData()
-  );
+  const [previousDayData, setPreviousDayData] = useState(draft.previousDayData || createInitialData());
   const [registroId, setRegistroId] = useState(draft.registroId || null);
+  const [openReporteHistorico, setOpenReporteHistorico] = useState(false);
 
   useEffect(() => {
     async function loadLatest() {
@@ -740,6 +742,18 @@ export default function TablaAguaAmbiocom() {
             }
           >
             Exportar Excel
+          </Button>
+          <Button
+            variant="outlined"
+            color="success"
+            startIcon={<DateRangeIcon />}
+            onClick={() => setOpenReporteHistorico(true)}
+            sx={{
+              textTransform: "none",
+              fontWeight: 600,
+            }}
+          >
+            Reporte histórico
           </Button>
           <TextField
             label="Fecha registro"
@@ -1149,6 +1163,17 @@ export default function TablaAguaAmbiocom() {
           Data guardada correctamente.
         </Alert>
       </Snackbar>
+
+      <ModalReporteAnalisisAgua
+        open={openReporteHistorico}
+        onClose={() => setOpenReporteHistorico(false)}
+        apiUrl={API_URL}
+        requestApi={requestApi}
+        analysisColumns={analysisColumns}
+        getSampleCode={getSampleCode}
+        getPermittedRuleBySampleCode={getPermittedRuleBySampleCode}
+      />
+
     </Box>
   );
 }

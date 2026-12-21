@@ -86,6 +86,8 @@ import RegistroRegeneracionResinas from '../Modulo_Laboratorio/RegistroRegenerac
 import TrazabilidadRegistroDeLotesDeProduccion from '../Modulo_Laboratorio/TrazabilidadRegistroDeLotesDeProduccion.jsx'
 //MODULO AGUAS
 import TableFormatoRegeneracionResinas from '../PTAP/TableFormatoRegeneracionResinas.jsx'
+//MODULO INVENTARIOS
+import ConsolidacionInventariosFisicos from '../Modulo_Inventarios/ConsolidacionInventariosFisicos.jsx';
 //empelados
 import EmpleadosManager from '../EmpleadosManager/EmpleadosAmbiocomList.jsx';
 //Medidores
@@ -122,7 +124,7 @@ import {
     Driver, ClientIcon, TruckCompany, ProductDespacho, DevIcon, PersonalIcons, plannerIconDate, logsIcon, VesselTkIcon, VesselTkIconChemical, ListToDoIcon, ArcadeIcon,
     WaterTankIcon, VentasIcon, WaterKeyIcon, DestileryIcon, LoteTankIcon, ProveedorIcon, financeIconMoney, rutaIcon, CalderaIcon, DataSeguimientoIocn, weightliftIcon,
     IconFleteCost, IconBasculaAmbiocom, IconSCADANiveles, IconBusquedaEmpleo, IconVacantesTH, IconWebFlow, ArtificialInteligenceIcon, dataAnalisisIcon, TankVesselIcon,
-    KanbanIconRice, externalAccountant
+    KanbanIconRice, externalAccountant, InformGraph
 } from '../../utils/icons/SvgIcons.js'
 
 // importacion contexto de tanques
@@ -246,7 +248,7 @@ export default function EmpresarialPrincipalSchedulerApp() {
             subItems: [
                 { text: 'Inventario de insumos', subKey: 'Inventariodeinsumos', /* roles: ["admin","supervisor"], */ icon: <img src={inventoryIcon} alt="Despacho" style={{ width: 25, height: 25 }} /> },
                 { text: 'Tanques Jornaleros', subKey: 'Tanquesjornaleros', roles: ["admin", "developer", "liderlogistica", "gerencialogistica", "supervisor"], icon: <img src={rulerIcon} alt="tanquesjornaleros" style={{ width: 25, height: 25 }} /> },
-                { text: 'CRUD Tanques', subKey: 'tanquescrud', /* roles: ["admin"], */ icon: <img src={tanqueIcon} alt="tanquescrud" style={{ width: 25, height: 25 }} /> },
+                { text: 'Maestro de Tanques', subKey: 'tanquescrud', /* roles: ["admin"], */ icon: <img src={tanqueIcon} alt="tanquescrud" style={{ width: 25, height: 25 }} /> },
                 { text: 'Patio Carbon-Madera', subKey: 'patiodecarbonymadera', /* roles: ["admin","supervisor"], */ icon: <img src={CalderaIcon} alt="patiodecarbonymadera" style={{ width: 25, height: 25 }} /> },
                 { text: 'Seguimiento_Producción', subKey: 'seguimientototalizadores', /* roles: ["admin","supervisor"], */ icon: <img src={DataSeguimientoIocn} alt="patiodecarbonymadera" style={{ width: 25, height: 25 }} /> },
                 { text: 'Bitacora Supervisores', subKey: 'bitacoradeturnosupervisores', /* roles: ["admin","supervisor"], */ icon: <img src={bitacoraIcon} alt="bitacoradeturnosupervisores" style={{ width: 25, height: 25 }} /> },
@@ -434,13 +436,14 @@ export default function EmpresarialPrincipalSchedulerApp() {
             icon: <img src={TankVesselIcon} alt="Despacho" style={{ width: 25, height: 25 }} />,
             subItems: [
                 { text: 'Maestro de Tanques', subKey: 'tanquescrud', /* roles: ["admin"], */ icon: <img src={tanqueIcon} alt="tanquescrud" style={{ width: 25, height: 25 }} /> },
+                { text: 'Consolidación Inv. Fisico', subKey: 'ConsolidacionInventariosFisicos', /* roles: ["admin"], */ icon: <img src={InformGraph} alt="ConsolidacionInventariosFisicos" style={{ width: 30, height: 30 }} /> },
+                { text: 'Seguimiento a Producción', subKey: 'seguimientotanquesjornalerosmodolectura', /* roles: ["admin"], */ icon: <img src={externalAccountant} alt="seguimientotanquesjornalerosmodolectura" style={{ width: 30, height: 30 }} /> },
                 { text: 'MONITOREO SCADA', subKey: 'nivelestanquesscada', icon: <Box sx={{ position: "relative", width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center" }}><img src={IconSCADANiveles} alt="SCADA" style={{ width: 27, height: 27 }} /><Box sx={{ position: "absolute", top: -3, right: -4, width: 13, height: 13, borderRadius: "50%", bgcolor: "#00E676", border: "2px solid white", boxShadow: "0 0 10px 3px rgba(0,230,118,0.7)", animation: "scadaPulse 1.5s ease-out infinite", "&::after": { content: '""', position: "absolute", inset: -3, borderRadius: "50%", border: "2px solid #00E676", animation: "scadaRing 1.5s ease-out infinite" }, "@keyframes scadaPulse": { "0%, 100%": { transform: "scale(1)", opacity: 1 }, "50%": { transform: "scale(1.25)", opacity: 0.85 } }, "@keyframes scadaRing": { "0%": { transform: "scale(0.8)", opacity: 0.9 }, "100%": { transform: "scale(2.4)", opacity: 0 } } }} /></Box> }, { text: 'UNIDAD 100', subKey: 'nivelesunidadcien', /* roles: ["admin","supervisor","logistica"], */ icon: <img src={VesselTkIcon} alt="nivelesunidadtrecien" style={{ width: 25, height: 25 }} /> },
                 { text: 'UNIDAD 300', subKey: 'nivelesunidadtrecientos', /* roles: ["admin","supervisor","logistica"], */ icon: <img src={VesselTkIcon} alt="nivelesunidadtrecientos" style={{ width: 25, height: 25 }} /> },
                 { text: 'UNIDAD 450', subKey: 'nivelesunidadcuatrocientos', /* roles: ["admin","supervisor","logistica"], */ icon: <img src={VesselTkIcon} alt="nivelesunidadcuatrocientos" style={{ width: 25, height: 25 }} /> },
                 { text: 'UNIDAD 600', subKey: 'nivelesunidadseicientos', /* roles: ["admin","supervisor","logistica"], */ icon: <img src={VesselTkIcon} alt="nivelesunidadseicientos" style={{ width: 25, height: 25 }} /> },
                 { text: 'UNIDAD 800', subKey: 'nivelesunidadochocientos', /* roles: ["admin","supervisor","logistica"], */ icon: <img src={VesselTkIcon} alt="nivelesunidadochocientos" style={{ width: 25, height: 25 }} /> },
                 { text: 'Cuba Fermentac', subKey: 'cubadefermentacion', /* roles: ["admin","supervisor"], */ icon: <img src={VesselTkIcon} alt="cubadefermentacion" style={{ width: 25, height: 25 }} /> },
-                { text: 'seguimientotanquesjornalerosmodolectura', subKey: 'seguimientotanquesjornalerosmodolectura', /* roles: ["admin"], */ icon: <img src={externalAccountant} alt="seguimientotanquesjornalerosmodolectura" style={{ width: 25, height: 25 }} /> },
             ],
         },
         {
@@ -601,9 +604,10 @@ export default function EmpresarialPrincipalSchedulerApp() {
             case 'Trazabilidadregistrodelotesdeproduccion': return <TrazabilidadRegistroDeLotesDeProduccion />;
             //PTAP
             case 'regeneracionresinas': return <TableFormatoRegeneracionResinas />;
-            //Niveles tanques SCADA
+            //Modulo Inventarios
             case 'nivelestanquesscada': return <AnalisisdenivelestanquesSCADA />;
             case 'seguimientotanquesjornalerosmodolectura': return <SeguimientoTotalizadoresU400ModoLectura />;
+            case 'ConsolidacionInventariosFisicos': return <ConsolidacionInventariosFisicos />;
             // SIG & TH
             case 'registrodemedidoressig': return <TablaMedicionesAgua />;
             case 'postulacionesambiocom': return <GestionPostulacionesWebflow />;

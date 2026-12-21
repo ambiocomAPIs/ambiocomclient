@@ -72,6 +72,7 @@ export default function ListaAcordeon() {
                     fechaInicio,
                     fechaFin,
                 },
+                withCredentials: true,
             });
 
             setItems(Array.isArray(response.data?.items) ? response.data.items : []);
@@ -107,7 +108,7 @@ export default function ListaAcordeon() {
                 completado: false,
             };
 
-            await axios.post(API_URL, payload);
+            await axios.post(API_URL, payload, { withCredentials: true });
 
             setTipo("Tarea");
             setTitulo("");
@@ -132,7 +133,7 @@ export default function ListaAcordeon() {
         try {
             setError("");
 
-            await axios.patch(`${API_URL}/${id}/toggle`);
+            await axios.patch(`${API_URL}/${id}/toggle`, {}, { withCredentials: true });
             await cargarItems();
         } catch (error) {
             console.error("Error actualizando estado:", error.response?.data || error.message);
@@ -149,7 +150,7 @@ export default function ListaAcordeon() {
         try {
             setError("");
 
-            await axios.delete(`${API_URL}/${id}`);
+            await axios.delete(`${API_URL}/${id}`, { withCredentials: true });
             await cargarItems();
         } catch (error) {
             console.error("Error eliminando item:", error.response?.data || error.message);

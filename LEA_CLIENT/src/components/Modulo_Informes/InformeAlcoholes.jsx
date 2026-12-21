@@ -419,7 +419,7 @@ const InformeAlcoholes = () => {
         fecha: fechaSeleccionada,
         zonas,
         bodegas,
-      });
+      }, { withCredentials: true });
 
       Swal.fire("¡Listo!", "Informe guardado en la base de datos", "success");
     } catch (error) {

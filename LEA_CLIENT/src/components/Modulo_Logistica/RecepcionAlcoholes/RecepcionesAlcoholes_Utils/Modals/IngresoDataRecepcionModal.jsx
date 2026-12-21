@@ -135,11 +135,11 @@ const IngresoDataRecepcionModal = ({
         const cargarDataMenuItemsSelect = async () => {
             try {
                 const [{ data: personalData }, { data: conductoresData }, { data: transportadorasData }, { data: productosData }, { data: proveedoresData },] = await Promise.all([
-                    axios.get("https://ambiocomserver.onrender.com/api/personal"),
-                    axios.get("https://ambiocomserver.onrender.com/api/conductores"),
-                    axios.get("https://ambiocomserver.onrender.com/api/transportadoraslogistica"),
-                    axios.get("https://ambiocomserver.onrender.com/api/alcoholesdespacho"),
-                    axios.get("https://ambiocomserver.onrender.com/api/proveedoreslogistica"),
+                    axios.get("https://ambiocomserver.onrender.com/api/personal", { withCredentials: true }),
+                    axios.get("https://ambiocomserver.onrender.com/api/conductores", { withCredentials: true }),
+                    axios.get("https://ambiocomserver.onrender.com/api/transportadoraslogistica", { withCredentials: true }),
+                    axios.get("https://ambiocomserver.onrender.com/api/alcoholesdespacho", { withCredentials: true }),
+                    axios.get("https://ambiocomserver.onrender.com/api/proveedoreslogistica", { withCredentials: true }),
                 ]);
 
                 const base = (Array.isArray(personalData) ? personalData : [])

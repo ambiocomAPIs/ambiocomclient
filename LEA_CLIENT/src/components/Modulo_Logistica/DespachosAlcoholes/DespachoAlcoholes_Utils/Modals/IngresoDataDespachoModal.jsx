@@ -923,7 +923,7 @@ const IngresoDataDespachoModal = ({
     if (!isStale(cached.updatedAt, 60) && cached.data.length) return;
 
     try {
-      const res = await axios.get(PRODUCTOS_URL);
+      const res = await axios.get(PRODUCTOS_URL, { withCredentials: true });
       const raw = Array.isArray(res.data) ? res.data : res.data?.data ?? [];
       const productos = mapProductosToOptions(raw);
 
