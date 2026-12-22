@@ -100,7 +100,7 @@ const TanquesList = ({ tanquesContext }) => {
   const autenticado = isAuth && !loadingAuth;
   const puedeEditarTodo = autenticado && rol === "developer";
   const puedeEditarGrado = autenticado && ["developer", "laboratorio"].includes(rol);
-  const puedeEditarDisposicion = autenticado && ["developer", "analistadecostoseinventarios"].includes(rol);
+  const puedeEditarDisposicion = autenticado && ["developer", "analistadecostoseinventarios", "supervisor"].includes(rol);
   const [guardandoCampo, setGuardandoCampo] = useState(false);
   const [tanques, setTanques] = useState([]);
   const [modalOpen, setModalOpen] = useState(false);
