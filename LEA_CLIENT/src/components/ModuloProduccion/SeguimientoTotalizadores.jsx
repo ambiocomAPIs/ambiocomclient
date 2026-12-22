@@ -34,6 +34,7 @@ import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownR
 import AssessmentOutlinedIcon from "@mui/icons-material/AssessmentOutlined";
 
 import ResumenTotalizadoresU400Modal from "./utils/modals/ResumenTotalizadoresU400Modal";
+import ExcelDownloadButton from "../../utils/Export_Data_General/ExcelDownloadData";
 
 const TOTALIZADORES_API_URL = "https://ambiocomserver.onrender.com/api/seguimiento-totalizadores";
 const TANQUES_API_URL = "https://ambiocomserver.onrender.com/api/tanques";
@@ -72,9 +73,26 @@ const visualColumns = [
 
   { key: "horasFDE", label: "Horas en FDE", editable: true, w: 115 },
 
-  { key: "horasProgramadas", label: "Horas programadas", diaria: true, w: 145 },
-  { key: "horasProduccion", label: "Horas de producción", diaria: true, formula: true, w: 150 },
-  { key: "cumplimientoHorasPct", label: "% Cumplimiento en horas", diaria: true, formula: true, percent: true, w: 175 },
+  {
+    key: "horasProgramadas",
+    inputKey: "horasProgramadasTurno",
+    label: "Horas programadas",
+    editable: true,
+    w: 145,
+  },
+  {
+    key: "horasProduccion",
+    label: "Horas de producción",
+    formula: true,
+    w: 150,
+  },
+  {
+    key: "cumplimientoHorasPct",
+    label: "% Cumplimiento en horas",
+    formula: true,
+    percent: true,
+    w: 175,
+  },
 
   { key: "tk402AInicio", label: "Inicio", editable: true, w: 88 },
   { key: "tk402AFinal", label: "Final", editable: true, w: 88 },
@@ -120,6 +138,17 @@ const groupHeaders = [
   { label: "Errores acumulados", span: 6, className: "gRed" },
   { label: "Factor de consumo", span: 2, className: "gTeal" },
 ];
+
+const groupEndSelectors = groupHeaders
+  .slice(0, -1)
+  .map((_, index) => {
+    const endColumn = groupHeaders
+      .slice(0, index + 1)
+      .reduce((total, group) => total + group.span, 0);
+
+    return `:nth-child(${endColumn})`;
+  })
+  .join(", ");
 
 const pad2 = (value) => String(value).padStart(2, "0");
 
@@ -229,6 +258,7 @@ const blankRow = (id, fecha = "") => ({
   fdeFinal: "",
   horasFDE: "",
   horasProgramadas: "",
+  horasProgramadasTurno: "",
   tk402AInicio: "",
   tk402AFinal: "",
   tk402BInicio: "",
@@ -330,6 +360,8 @@ const normalizeRowsFromDias = (dias = [], monthKey) => {
       baseRows[targetIndex] = {
         ...baseRows[targetIndex],
         ...turno,
+        horasProgramadas: baseRows[targetIndex].horasProgramadas ?? "",
+        horasProgramadasTurno: turno?.horasProgramadasTurno ?? "",
         id: turno?.idFrontend || turno?.id || baseRows[targetIndex].id,
         fecha: turno?.fecha || fechaDia || baseRows[targetIndex].fecha,
         turno: normalizeTurnoValue(turno?.turno),
@@ -387,6 +419,7 @@ const ROW_SAVE_KEYS = [
   "fdeFinal",
   "horasFDE",
   "horasProgramadas",
+  "horasProgramadasTurno",
   "tk402AInicio",
   "tk402AFinal",
   "tk402BInicio",
@@ -732,6 +765,48 @@ export default function SeguimientoTotalizadoresU400({
     return Number.isFinite(number) ? number : null;
   };
 
+  const completarHorasFDE = (row) => {
+    // Conservar cualquier valor previamente registrado.
+    if (String(row?.horasFDE ?? "").trim() !== "") {
+      return row;
+    }
+
+    const turno = getTurnoNumero(row?.turno);
+
+    const inicio = n(row?.prodInicio);
+    const final = n(row?.prodFinal);
+
+    if (
+      ![1, 2, 3, 4, 5].includes(turno) ||
+      inicio === null ||
+      final === null ||
+      final < inicio
+    ) {
+      return row;
+    }
+
+    const fdeInicio = n(row?.fdeInicio);
+    const fdeFinal = n(row?.fdeFinal);
+
+    const sinLecturasFDE =
+      String(row?.fdeInicio ?? "").trim() === "" &&
+      String(row?.fdeFinal ?? "").trim() === "";
+
+    const sinVolumenFDE =
+      fdeInicio !== null &&
+      fdeFinal !== null &&
+      fdeInicio === fdeFinal;
+
+    if (!sinLecturasFDE && !sinVolumenFDE) {
+      return row;
+    }
+
+    return {
+      ...row,
+      horasFDE: 0,
+    };
+  };
+
   const levelKeys = new Set([
     "tk402AInicio",
     "tk402AFinal",
@@ -917,7 +992,7 @@ export default function SeguimientoTotalizadoresU400({
         );
         lastAutoSaveErrorRef.current = "";
 
-        setRows(loadedRows);
+        setRows(loadedRows.map(completarHorasFDE));
         setFactorsByMonth(loadedFactors);
         setRangeFrom(response.data?.desde || activeWindow.from);
         setRangeTo(response.data?.hasta || activeWindow.to);
@@ -1036,7 +1111,22 @@ export default function SeguimientoTotalizadoresU400({
     return roundCalc(end - start);
   };
 
-  const calc = (row, key) => {
+  const calc = (row, key, modalidadTurno) => {
+
+    if (
+      [
+        "horasProgramadas",
+        "horasProduccion",
+        "cumplimientoHorasPct",
+      ].includes(key)
+    ) {
+      const modalidad =
+        modalidadTurno ||
+        (isTurno12HorasValue(row.turno) ? "12H" : "8H");
+
+      return calcularHorasTurno(row, modalidad)[key];
+    }
+
     // if (key === "renConsumo") return diff(row, "renInicio", "renFinal");
     if (key === "renConsumo") {
       const renBruto = diff(row, "renInicio", "renFinal");
@@ -1289,7 +1379,9 @@ export default function SeguimientoTotalizadoresU400({
       }
 
       next = applyTurno12HorasRules(next);
-      return next;
+
+      return next.map(completarHorasFDE);
+
     });
   };
 
@@ -1362,7 +1454,42 @@ export default function SeguimientoTotalizadoresU400({
     return h >= 0 && h <= 24 ? roundCalc(h) : NaN;
   };
 
-  const sumRows = (sourceRows) => {
+  const calcularHorasTurno = (row, modalidadTurno) => {
+    const limite = modalidadTurno === "12H" ? 12 : 8;
+
+    const plan = leerHora(row?.horasProgramadasTurno) ?? limite;
+    const fde = leerHora(row?.horasFDE);
+
+    const planValido =
+      Number.isFinite(plan) && plan <= limite;
+
+    const fdeValido =
+      fde === null ||
+      (Number.isFinite(fde) && fde <= plan);
+
+    const errorHoras = !planValido || !fdeValido;
+
+    const reportado =
+      !errorHoras && (fde !== null || plan === 0);
+
+    const produccion = reportado
+      ? roundCalc(plan - (fde ?? 0))
+      : "";
+
+    return {
+      horasProgramadas: planValido ? plan : "",
+      horasFDE: Number.isFinite(fde) ? fde : "",
+      horasProduccion: produccion,
+      cumplimientoHorasPct:
+        reportado && plan > 0
+          ? roundCalc(produccion / plan, 8)
+          : "",
+      errorHoras,
+    };
+  };
+
+  const sumRows = (sourceRows, modalidadTurno) => {
+
     const sums = {
       renConsumo: 0,
       prodTotal: 0,
@@ -1397,50 +1524,59 @@ export default function SeguimientoTotalizadoresU400({
       return acc;
     }, {});
 
-    const plan = leerHora(sourceRows[0]?.horasProgramadas) ?? 24;
+    const cantidadTurnos = modalidadTurno === "12H" ? 2 : 3;
 
-    const limite = sourceRows.some(
-      (r) => isTurno12HorasValue(r.turno)
-    ) ? 12 : 8;
-
-    const horas = sourceRows
-      .map((r) => leerHora(r.horasFDE))
-      .filter((h) => h !== null);
-
-    const fde = roundCalc(
-      horas.reduce((s, h) => s + h, 0)
+    const horasTurnos = Array.from(
+      { length: cantidadTurnos },
+      (_, index) =>
+        calcularHorasTurno(sourceRows[index] || {}, modalidadTurno)
     );
 
-    if (
-      !Number.isFinite(plan) ||
-      horas.some((h) => !Number.isFinite(h) || h > limite) ||
-      fde > plan
-    ) {
-      return {
-        ...addErrorMetrics(base),
-        errorHoras: true,
-      };
-    }
+    const planCompleto = horasTurnos.every(
+      (t) => hasCalculatedValue(t.horasProgramadas)
+    );
 
-    const reportado = horas.length > 0 || plan === 0;
+    const horasProgramadas = planCompleto
+      ? roundCalc(
+        horasTurnos.reduce((s, t) => s + t.horasProgramadas, 0)
+      )
+      : "";
 
-    const produccion = reportado
-      ? roundCalc(plan - fde)
+    const reportes = horasTurnos.filter(
+      (t) => hasCalculatedValue(t.horasFDE)
+    );
+
+    const errorHoras = horasTurnos.some(
+      (t) => t.errorHoras
+    );
+
+    const diaReportado =
+      !errorHoras &&
+      horasTurnos.every(
+        (t) => hasCalculatedValue(t.horasProduccion)
+      );
+
+    const horasFDE =
+      reportes.length || diaReportado
+        ? roundCalc(reportes.reduce((s, t) => s + t.horasFDE, 0))
+        : "";
+
+    const horasProduccion = diaReportado
+      ? roundCalc(
+        horasTurnos.reduce((s, t) => s + t.horasProduccion, 0)
+      )
       : "";
 
     return {
       ...addErrorMetrics(base),
-
-      horasProgramadas: plan,
-
-      horasFDE: reportado ? fde : "",
-
-      horasProduccion: produccion,
-
+      horasProgramadas,
+      horasFDE,
+      horasProduccion,
       cumplimientoHorasPct:
-        reportado && plan
-          ? roundCalc(produccion / plan, 8)
+        diaReportado && horasProgramadas > 0
+          ? roundCalc(horasProduccion / horasProgramadas, 8)
           : "",
+      errorHoras,
     };
 
   };
@@ -1529,7 +1665,7 @@ export default function SeguimientoTotalizadoresU400({
     const formulas = visualColumns
       .filter((col) => col.formula && !col.diaria)
       .reduce((acc, col) => {
-        const value = calc(row, col.key);
+        const value = calc(row, col.key, modalidadTurno);
         acc[col.key] = value === "" ? null : Number(value);
         return acc;
       }, {});
@@ -1537,6 +1673,11 @@ export default function SeguimientoTotalizadoresU400({
     return {
       ...row,
       ...formulas,
+      horasProgramadas:
+        modalidadTurno === "12H" && posicionTurnoDia === 3
+          ? null
+          : calc(row, "horasProgramadas", modalidadTurno) ||
+          (calc(row, "horasProgramadas", modalidadTurno) === 0 ? 0 : null),
       turno,
       turnoNumero,
       fecha,
@@ -1621,7 +1762,10 @@ export default function SeguimientoTotalizadoresU400({
       visibleGroups.map((group) => ({
         key: group.key,
         fecha: group.fecha,
-        totals: sumRows(group.items.map((item) => item.row)),
+        totals: sumRows(
+          group.items.map((item) => item.row),
+          group.modalidadTurno
+        ),
       })),
     [visibleGroups, factorsByMonth, getFactorsForRow]
   );
@@ -1666,7 +1810,10 @@ export default function SeguimientoTotalizadoresU400({
             fechaGrupo: group.fecha,
           })
         ),
-        totals: sumRows(group.items.map((item) => item.row)),
+        totals: sumRows(
+          group.items.map((item) => item.row),
+          group.modalidadTurno
+        ),
       })),
     [activeMonthGroups, factorsByMonth, getFactorsForRow]
   );
@@ -1675,6 +1822,111 @@ export default function SeguimientoTotalizadoresU400({
     () => sumDailyTotals(visibleDailyTotals.map((day) => day.totals)),
     [visibleDailyTotals]
   );
+
+  const datosExcel = useMemo(() => {
+    if (!visibleGroups.length) return [];
+
+    const resultado = [];
+
+    const labels = {
+      renInicio: "REN - Inicio",
+      renFinal: "REN - Final",
+      renConsumo: "REN - Consumo",
+
+      prodInicio: "Producción - Inicio",
+      prodFinal: "Producción - Final",
+      prodTotal: "Producción - Total",
+
+      fdeInicio: "FDE - Inicio",
+      fdeFinal: "FDE - Final",
+      fdeTotal: "FDE - Total",
+
+      tk402AInicio: "TK402A - Inicio",
+      tk402AFinal: "TK402A - Final",
+      tk402BInicio: "TK402B - Inicio",
+      tk402BFinal: "TK402B - Final",
+      tk402Total: "TK402 A/B - Total",
+
+      factor1: "Factor tanque 1",
+      nivel1Inicio: "Tanque 1 - Inicio",
+      nivel1Final: "Tanque 1 - Final",
+
+      factor2: "Factor tanque 2",
+      nivel2Inicio: "Tanque 2 - Inicio",
+      nivel2Final: "Tanque 2 - Final",
+
+      renNivelTotal: "REN niveles - Total",
+
+      ab801Inicio: "801 A/B - Inicio",
+      ab801Final: "801 A/B - Final",
+      ab801Total: "801 A/B - Total",
+    };
+
+    const construirFila = (obtenerValor) =>
+      Object.fromEntries(
+        visualColumns.map((col) => {
+          let valor = obtenerValor(col);
+
+          if (col.percent && hasCalculatedValue(valor)) {
+            valor = roundCalc(Number(valor) * 100, 2);
+          }
+
+          return [
+            labels[col.key] || col.label,
+            valor ?? "",
+          ];
+        })
+      );
+
+    visibleGroups.forEach((group) => {
+      group.items.forEach(({ row }) => {
+        resultado.push(
+          construirFila((col) => {
+            if (col.diaria) return "";
+
+            if (col.formula || col.key === "horasProgramadas") {
+              return calc(row, col.key, group.modalidadTurno);
+            }
+
+            const raw = row[col.key] ?? "";
+
+            if (col.type === "date" || col.selectTurno || col.selectTanque) {
+              return raw;
+            }
+
+            const numero =
+              col.key === "horasFDE"
+                ? leerHora(raw)
+                : leerCampo(col.key, raw);
+
+            return Number.isFinite(numero) ? numero : raw;
+          })
+        );
+      });
+
+      const totalDia =
+        visibleDailyTotals.find((day) => day.key === group.key)?.totals || {};
+
+      resultado.push(
+        construirFila((col) => {
+          if (col.key === "fecha") return group.fecha;
+          if (col.key === "turno") return "TOTAL DÍA";
+
+          return totalDia[col.key] ?? "";
+        })
+      );
+    });
+
+    resultado.push(
+      construirFila((col) => {
+        if (col.key === "turno") return "ACUMULADO";
+
+        return totals[col.key] ?? "";
+      })
+    );
+
+    return resultado;
+  }, [visibleGroups, visibleDailyTotals, totals, getFactorsForRow]);
 
   const negativeValidation = useMemo(() => {
     const inputCells = {};
@@ -2131,11 +2383,21 @@ export default function SeguimientoTotalizadoresU400({
 
           const value = col.type === "date" ? normalizeDate(cell) : col.selectTurno ? normalizeTurnoValue(cell) : cell;
 
+          if (
+            col.key === "horasFDE" &&
+            !/^(?:\d+(?:[.,]\d*)?)?$/.test(value)
+          ) {
+            return;
+          }
+
           if (col.type === "date" && value && (value < windowRange.from || value > windowRange.to)) {
             return;
           }
 
-          next[targetRow] = { ...next[targetRow], [col.key]: value };
+          next[targetRow] = {
+            ...next[targetRow],
+            [col.inputKey || col.key]: value,
+          };
 
           if (col.type === "date") {
             const groupStart = Math.floor(targetRow / 3) * 3;
@@ -2155,7 +2417,7 @@ export default function SeguimientoTotalizadoresU400({
           }
         });
       });
-      return applyTurno12HorasRules(next);
+      return applyTurno12HorasRules(next).map(completarHorasFDE);
     });
   };
 
@@ -2171,15 +2433,18 @@ export default function SeguimientoTotalizadoresU400({
               .map((col) =>
                 col.diaria
                   ? ""
-                  : col.formula
-                    ? calc(row, col.key)
+                  : col.formula || col.key === "horasProgramadas"
+                    ? calc(row, col.key, group.modalidadTurno)
                     : row[col.key] ?? ""
               )
               .join("\t")
           );
         });
 
-        const groupTotals = sumRows(group.items.map((item) => item.row));
+        const groupTotals = sumRows(
+          group.items.map((item) => item.row),
+          group.modalidadTurno
+        );
         body.push(
           visualColumns
             .map((col) => (groupTotals[col.key] !== undefined ? groupTotals[col.key] : ""))
@@ -2205,7 +2470,58 @@ export default function SeguimientoTotalizadoresU400({
     }
   };
 
-  const renderInput = (row, rowIndex, col, colIndex) => {
+  const renderInput = (row, rowIndex, col, colIndex, modalidadTurno) => {
+
+    if (col.key === "horasFDE") {
+      const errorHoras =
+        calcularHorasTurno(row, modalidadTurno).errorHoras;
+
+      return (
+        <input
+          className={`excelInput ${errorHoras ? "negativeInput" : ""}`}
+          type="text"
+          inputMode="decimal"
+          placeholder="-"
+          value={row.horasFDE ?? ""}
+          onChange={(e) => {
+            const value = e.target.value;
+
+            if (/^(?:\d+(?:[.,]\d*)?)?$/.test(value)) {
+              setCell(rowIndex, "horasFDE", value);
+            }
+          }}
+          onPaste={(e) => pasteFromExcel(e, rowIndex, colIndex)}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={flushPendingSave}
+          disabled={registroLoading}
+        />
+      );
+    }
+
+    if (col.key === "horasProgramadas") {
+      const horasDefault = modalidadTurno === "12H" ? 12 : 8;
+
+      const errorHoras =
+        calcularHorasTurno(row, modalidadTurno).errorHoras;
+
+      return (
+        <input
+          className={`excelInput ${errorHoras ? "negativeInput" : ""}`}
+          type="text"
+          inputMode="decimal"
+          value={row.horasProgramadasTurno ?? ""}
+          placeholder={String(horasDefault)}
+          onChange={(e) =>
+            setCell(rowIndex, "horasProgramadasTurno", e.target.value)
+          }
+          onPaste={(e) => pasteFromExcel(e, rowIndex, colIndex)}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={flushPendingSave}
+          disabled={registroLoading}
+        />
+      );
+    }
+
     const inputAlert = negativeValidation.inputCells[`${rowIndex}:${col.key}`];
 
     if (col.selectTurno) {
@@ -2288,7 +2604,10 @@ export default function SeguimientoTotalizadoresU400({
   const renderTotalRow = (group) => {
     const groupTotals =
       visibleDailyTotals.find((day) => day.key === group.key)?.totals ||
-      sumRows(group.items.map((item) => item.row));
+      sumRows(
+        group.items.map((item) => item.row),
+        group.modalidadTurno
+      );
 
     return (
       <tr className="totalRow" key={`total-${group.startIndex}`}>
@@ -2324,26 +2643,6 @@ export default function SeguimientoTotalizadoresU400({
                     Eliminar
                   </Button>
                 </Stack>
-              ) : col.key === "horasProgramadas" ? (
-                <input
-                  className="excelInput"
-                  inputMode="decimal"
-                  placeholder="24"
-                  aria-label={"Horas programadas " + group.fecha}
-                  value={
-                    rows[group.startIndex].horasProgramadas ?? ""
-                  }
-                  onChange={(e) =>
-                    setCell(
-                      group.startIndex,
-                      col.key,
-                      e.target.value
-                    )
-                  }
-                  onFocus={(e) => e.currentTarget.select()}
-                  onBlur={flushPendingSave}
-                  disabled={registroLoading}
-                />
               ) : col.key === "horasProduccion" &&
                 groupTotals.errorHoras ? (
                 <span
@@ -2407,8 +2706,10 @@ export default function SeguimientoTotalizadoresU400({
               ? { xs: 1.5, md: 2 }
               : { xs: 1.1, md: 1.35 },
             borderRadius: 3.5,
-            border: "1px solid #dbe3ef",
-            bgcolor: "#ffffff",
+            border: "1px solid",
+            borderColor: c("#dbe3ef", "#344359"),
+            bgcolor: "background.paper",
+            backgroundImage: "none",
             mb: 1.25,
             mt: 4.5,
             boxShadow: "0 8px 24px rgba(15, 42, 78, 0.045)",
@@ -2426,7 +2727,7 @@ export default function SeguimientoTotalizadoresU400({
                 <Typography
                   variant="h5"
                   fontWeight={900}
-                  color="#0b376d"
+                  color={c("#0b376d", "#e2efff")}
                   lineHeight={1.08}
                   sx={{ letterSpacing: "-0.3px" }}
                 >
@@ -2477,7 +2778,7 @@ export default function SeguimientoTotalizadoresU400({
                     sx={{
                       cursor: "help",
                       fontWeight: 750,
-                      bgcolor: "#ffffff",
+                      bgcolor: c("#ffffff", "#202d40"),
                     }}
                   />
                 </ProfessionalTooltip>
@@ -2503,7 +2804,7 @@ export default function SeguimientoTotalizadoresU400({
                     sx={{
                       cursor: "help",
                       fontWeight: 750,
-                      bgcolor: "#ffffff",
+                      bgcolor: c("#ffffff", "#202d40"),
                     }}
                   />
                 </ProfessionalTooltip>
@@ -2528,7 +2829,7 @@ export default function SeguimientoTotalizadoresU400({
                     sx={{
                       cursor: "help",
                       fontWeight: 750,
-                      bgcolor: "#ffffff",
+                      bgcolor: c("#ffffff", "#202d40"),
                     }}
                   />
                 </ProfessionalTooltip>
@@ -2665,14 +2966,15 @@ export default function SeguimientoTotalizadoresU400({
                       width: 30,
                       height: 30,
                       ml: 0.25,
-                      border: "1px solid #c9d5e5",
+                      border: "1px solid",
+                      borderColor: c("#c9d5e5", "#46566d"),
                       bgcolor: headerExpanded
                         ? c("#f8fafc", "#202d40")
                         : c("#eef5ff", "#263b54"),
-                      color: "#245ea8",
+                      color: c("#245ea8", "#93c5fd"),
                       "&:hover": {
-                        bgcolor: "#e8f1fd",
-                        borderColor: "#8fb4e3",
+                        bgcolor: c("#e8f1fd", "#2c4059"),
+                        borderColor: c("#8fb4e3", "#6687ad"),
                       },
                     }}
                   >
@@ -2688,7 +2990,7 @@ export default function SeguimientoTotalizadoresU400({
 
             <Collapse in={headerExpanded} timeout="auto" unmountOnExit>
               <Stack spacing={1.25} sx={{ mt: 1.5 }}>
-                <Divider sx={{ borderColor: "#e6ebf2" }} />
+                <Divider sx={{ borderColor: c("#e6ebf2", "#344359") }} />
 
                 {/* Controles organizados por función */}
                 <Stack
@@ -2703,8 +3005,9 @@ export default function SeguimientoTotalizadoresU400({
                       minWidth: 0,
                       p: 1.25,
                       borderRadius: 2.5,
-                      border: "1px solid #e0e7f0",
-                      bgcolor: "#f8fafc",
+                      border: "1px solid",
+                      borderColor: c("#e0e7f0", "#344359"),
+                      bgcolor: c("#f8fafc", "#202d40"),
                     }}
                   >
                     <Typography
@@ -2712,7 +3015,7 @@ export default function SeguimientoTotalizadoresU400({
                       sx={{
                         display: "block",
                         mb: 0.8,
-                        color: "#51657d",
+                        color: c("#51657d", "#b8c5d6"),
                         fontWeight: 900,
                         fontSize: 10.5,
                         lineHeight: 1,
@@ -2804,13 +3107,14 @@ export default function SeguimientoTotalizadoresU400({
                             sx={{
                               width: 40,
                               height: 40,
-                              border: "1px solid #b9c8dc",
-                              bgcolor: "#ffffff",
-                              color: "#245ea8",
+                              border: "1px solid",
+                              borderColor: c("#b9c8dc", "#53647b"),
+                              bgcolor: c("#ffffff", "#202d40"),
+                              color: c("#245ea8", "#93c5fd"),
                               flexShrink: 0,
                               "&:hover": {
-                                bgcolor: "#eef5ff",
-                                borderColor: "#75a4df",
+                                bgcolor: c("#eef5ff", "#2c4059"),
+                                borderColor: c("#75a4df", "#6687ad"),
                               },
                             }}
                           >
@@ -2828,8 +3132,9 @@ export default function SeguimientoTotalizadoresU400({
                       minWidth: 0,
                       p: 1.25,
                       borderRadius: 2.5,
-                      border: "1px solid #e0e7f0",
-                      bgcolor: "#fbfaf7",
+                      border: "1px solid",
+                      borderColor: c("#e0e7f0", "#344359"),
+                      bgcolor: c("#fbfaf7", "#282c37"),
                     }}
                   >
                     <Typography
@@ -2837,7 +3142,7 @@ export default function SeguimientoTotalizadoresU400({
                       sx={{
                         display: "block",
                         mb: 0.8,
-                        color: "#6b6252",
+                        color: c("#6b6252", "#ead5a5"),
                         fontWeight: 900,
                         fontSize: 10.5,
                         lineHeight: 1,
@@ -2905,11 +3210,12 @@ export default function SeguimientoTotalizadoresU400({
                   {/* Acciones */}
                   <Box
                     sx={{
-                      minWidth: { xs: "100%", xl: 142 },
+                      minWidth: { xs: "100%", xl: 164 },
                       p: 1.25,
                       borderRadius: 2.5,
-                      border: "1px solid #e0e7f0",
-                      bgcolor: "#f8fafc",
+                      border: "1px solid",
+                      borderColor: c("#e0e7f0", "#344359"),
+                      bgcolor: c("#f8fafc", "#202d40"),
                       display: "flex",
                       flexDirection: "column",
                       justifyContent: "space-between",
@@ -2920,7 +3226,7 @@ export default function SeguimientoTotalizadoresU400({
                       sx={{
                         display: "block",
                         mb: 0.8,
-                        color: "#51657d",
+                        color: c("#51657d", "#b8c5d6"),
                         fontWeight: 900,
                         fontSize: 10.5,
                         lineHeight: 1,
@@ -2943,19 +3249,65 @@ export default function SeguimientoTotalizadoresU400({
                             sx={{
                               width: 40,
                               height: 40,
-                              border: "1px solid #1976d2",
-                              bgcolor: "#1976d2",
-                              color: "#ffffff",
-                              boxShadow:
-                                "0 5px 12px rgba(25, 118, 210, 0.18)",
+                              border: "1px solid",
+                              borderColor: c("#1976d2", "#93c5fd"),
+                              bgcolor: c("#1976d2", "#93c5fd"),
+                              color: c("#ffffff", "#10243d"),
+                              boxShadow: "0 5px 12px rgba(25, 118, 210, 0.18)",
                               "&:hover": {
-                                bgcolor: "#125da8",
+                                bgcolor: c("#125da8", "#bfdbfe"),
                               },
                             }}
                           >
                             <ContentCopyRoundedIcon fontSize="small" />
                           </IconButton>
                         </span>
+                      </Tooltip>
+
+                      <Tooltip arrow title="Descargar archivo Excel">
+                        <Box
+                          component="span"
+                          sx={{
+                            display: "inline-flex",
+                            "& .MuiButton-root": {
+                              minWidth: 40,
+                              width: 40,
+                              height: 40,
+                              padding: 0,
+                              borderRadius: "50%",
+                              borderColor: c("#a5d6b2", "#416f58"),
+                              bgcolor: c("#eaf5ed", "#20382e"),
+                              "&:hover": {
+                                bgcolor: c("#d5ebdc", "#2c4b3b"),
+                              },
+                            },
+                            "& .MuiButton-startIcon": {
+                              margin: 0,
+                            },
+                          }}
+                        >
+                          <ExcelDownloadButton
+                            data={datosExcel}
+                            filename={`Seguimiento_U400_${rangeFrom || windowRange.from}_${rangeTo || windowRange.to}.xlsx`}
+                            sheetName="Totalizadores U400"
+                            buttonText=""
+                            variant="outlined"
+                            color="success"
+                            disabled={registroLoading || !visibleRows.length}
+                            startIcon={
+                              <Box
+                                component="img"
+                                src="/Icons/excelIcon.png"
+                                alt="Descargar Excel"
+                                sx={{
+                                  width: 25,
+                                  height: 25,
+                                  objectFit: "contain",
+                                }}
+                              />
+                            }
+                          />
+                        </Box>
                       </Tooltip>
 
                       <Tooltip arrow title="Agregar un día manualmente">
@@ -2968,11 +3320,12 @@ export default function SeguimientoTotalizadoresU400({
                             sx={{
                               width: 40,
                               height: 40,
-                              border: "1px solid #1976d2",
-                              bgcolor: "#ffffff",
-                              color: "#1976d2",
+                              border: "1px solid",
+                              borderColor: c("#1976d2", "#6687ad"),
+                              bgcolor: c("#ffffff", "#202d40"),
+                              color: c("#1976d2", "#93c5fd"),
                               "&:hover": {
-                                bgcolor: "#eef6ff",
+                                bgcolor: c("#eef6ff", "#2c4059"),
                               },
                             }}
                           >
@@ -2995,62 +3348,53 @@ export default function SeguimientoTotalizadoresU400({
             px: 1.4,
             py: 1,
             borderRadius: 2.75,
-            border: "1px solid #dde3ef",
-            bgcolor: "#ffffff",
-            boxShadow: "0 5px 16px rgba(15, 42, 78, 0.035)",
+            border: "1px solid",
+            borderColor: c("#dde3ef", "#344359"),
+            bgcolor: c("#ffffff", "#172233"),
+            backgroundImage: "none",
+            boxShadow: c(
+              "0 5px 16px rgba(15, 42, 78, 0.035)",
+              "0 5px 16px rgba(0, 0, 0, 0.16)"
+            ),
           }}
         >
           <Stack
             direction="row"
             alignItems="center"
-            justifyContent="space-between"
-            spacing={1}
+            spacing={1.5}
+            flexWrap="wrap"
+            useFlexGap
           >
-            <Box>
-              <Typography
-                variant="subtitle2"
-                fontWeight={900}
-                color="#17324d"
-                lineHeight={1.15}
-              >
-                Indicadores del rango
-              </Typography>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                fontWeight={700}
-              >
-                {rangeFrom || windowRange.from} — {rangeTo || windowRange.to}
-              </Typography>
-            </Box>
-
-            <Tooltip
-              arrow
-              title={
-                kpisExpanded
-                  ? "Ocultar indicadores para ampliar la tabla"
-                  : "Mostrar indicadores del rango"
-              }
+            <Typography
+              variant="subtitle2"
+              fontWeight={900}
+              color="text.primary"
+              lineHeight={1.15}
             >
+              Indicadores del rango
+            </Typography>
+
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              fontWeight={600}
+            >
+              {rangeFrom || windowRange.from} — {rangeTo || windowRange.to}
+            </Typography>
+            <Tooltip arrow title={kpisExpanded ? "Ocultar indicadores" : "Mostrar indicadores"}>
               <IconButton
                 size="small"
                 onClick={() => setKpisExpanded((prev) => !prev)}
-                aria-label={
-                  kpisExpanded
-                    ? "Contraer indicadores"
-                    : "Expandir indicadores"
-                }
                 sx={{
-                  width: 32,
-                  height: 32,
-                  border: "1px solid #c9d5e5",
-                  bgcolor: kpisExpanded
-                    ? c("#f8fafc", "#202d40")
-                    : c("#eef5ff", "#263b54"),
-                  color: "#245ea8",
+                  ml: "auto",
+                  width: 26,
+                  height: 26,
+                  border: "1px solid",
+                  borderColor: c("#c9d5e5", "#46566d"),
+                  bgcolor: c("#f8fafc", "#202d40"),
+                  color: c("#245ea8", "#93c5fd"),
                   "&:hover": {
-                    bgcolor: "#e8f1fd",
-                    borderColor: "#8fb4e3",
+                    bgcolor: c("#e8f1fd", "#2c4059"),
                   },
                 }}
               >
@@ -3064,81 +3408,93 @@ export default function SeguimientoTotalizadoresU400({
           </Stack>
 
           <Collapse in={kpisExpanded} timeout="auto" unmountOnExit>
-            <Stack
-              direction={{ xs: "column", md: "row" }}
-              spacing={1.0}
+            <Box
               sx={{
-                mt: 1.1,
-                overflowX: "auto",
-                pb: 0.35,
+                mt: 1.2,
+                display: "grid",
+                gridTemplateColumns: {
+                  xs: "1fr",
+                  sm: "repeat(2, minmax(0, 1fr))",
+                  md: "repeat(3, minmax(0, 1fr))",
+                  xl: "repeat(6, minmax(0, 1fr))",
+                },
+                gap: 1.25,
               }}
             >
               <Kpi
-                title="Acum REN Totalizador"
+                title="REN acumulado"
+                tone="ren"
                 value={fmt(totals.renConsumo, 2)}
                 tooltip={KPI_TOOLTIPS.renConsumo}
                 alert={negativeValidation.accumulatedCells.renConsumo}
               />
+
               <Kpi
-                title="Acum Prod Totalizador"
+                title="Producción acumulada · Totalizador"
+                tone="produccion"
                 value={fmt(totals.prodTotal, 2)}
                 tooltip={KPI_TOOLTIPS.prodTotal}
                 alert={negativeValidation.accumulatedCells.prodTotal}
               />
+
               <Kpi
-                title="Acum Flujómetro FDE"
-                value={fmt(totals.fdeTotal, 2)}
-                tooltip={KPI_TOOLTIPS.fdeTotal}
-                alert={negativeValidation.accumulatedCells.fdeTotal}
-              />
-              <Kpi
-                title="Acum TK402A/B"
+                title="Producción acumulada · TK402 A/B"
+                tone="tk402"
                 value={fmt(totals.tk402Total, 2)}
                 tooltip={KPI_TOOLTIPS.tk402Total}
                 alert={negativeValidation.accumulatedCells.tk402Total}
               />
-              {/* <Kpi title="Acumulado REN niveles" value={fmt(totals.renNivelTotal, 2)} /> */}
+
               <Kpi
-                title="Acum Traslado 801A/B"
+                title="FDE acumulado"
+                tone="fde"
+                value={fmt(totals.fdeTotal, 2)}
+                tooltip={KPI_TOOLTIPS.fdeTotal}
+                alert={negativeValidation.accumulatedCells.fdeTotal}
+              />
+
+              <Kpi
+                title="Traslados acumulados · 801 A/B"
+                tone="traslados"
                 value={fmt(totals.ab801Total, 2)}
                 tooltip={KPI_TOOLTIPS.ab801Total}
                 alert={negativeValidation.accumulatedCells.ab801Total}
               />
+
               <Kpi
-                title="Dif REN/Niveles"
-                value={fmt(totals.difRenNiveles, 2)}
-                tooltip={KPI_TOOLTIPS.difRenNiveles}
+                title="Cumplimiento de horas"
+                tone="horas"
+                value={fmtPct(totals.cumplimientoHorasPct, 1) || "—"}
+                subtitle={
+                  hasCalculatedValue(totals.horasProduccion)
+                    ? `${fmt(totals.horasProduccion, 1)} de ${fmt(
+                      totals.horasProgramadas, 1
+                    )} h programadas`
+                    : "Sin horas reportadas"
+                }
+                tooltip={{
+                  title: "Cumplimiento de horas de producción",
+                  description:
+                    "Relación entre las horas de producción y las horas programadas de los días reportados.",
+                  formula:
+                    "Σ Horas producidas ÷ Σ Horas programadas",
+                }}
               />
-              <Kpi
-                title="% ERROR REN/Niveles"
-                value={fmtPct(totals.errorRenNivelesPct)}
-                tooltip={KPI_TOOLTIPS.errorRenNivelesPct}
-              />
-              <Kpi
-                title="% ERROR PROD/TK402"
-                value={fmtPct(totals.errorTrasladoPct)}
-                tooltip={KPI_TOOLTIPS.errorTrasladoPct}
-              />
-              <Kpi
-                title="% ERROR Totalizadores"
-                value={fmtPct(totals.errorTotalizadoresPct)}
-                tooltip={KPI_TOOLTIPS.errorTotalizadoresPct}
-              />
-              <Kpi
-                title="Fc por totalizador"
-                value={fmt(totals.fcPorTotalizador, 4)}
-                tooltip={KPI_TOOLTIPS.fcPorTotalizador}
-              />
-              <Kpi
-                title="Fc REN/Niveles"
-                value={fmt(totals.fcRenNiveles, 4)}
-                tooltip={KPI_TOOLTIPS.fcRenNiveles}
-              />
-            </Stack>
+            </Box>
           </Collapse>
         </Paper>
 
-        <Paper elevation={0} sx={{ borderRadius: 3, border: "1px solid #dde3ef", overflow: "hidden" }}>
+        <Paper
+          elevation={0}
+          sx={{
+            borderRadius: 3,
+            border: "1px solid",
+            borderColor: c("#dde3ef", "#344359"),
+            bgcolor: "background.paper",
+            backgroundImage: "none",
+            overflow: "hidden",
+          }}
+        >
           <Box
             className="tableWrap"
             sx={{
@@ -3209,7 +3565,10 @@ export default function SeguimientoTotalizadoresU400({
                             negativeValidation.formulaCells[
                             `${originalIndex}:${col.key}`
                             ];
-                          const value = col.formula ? calc(row, col.key) : "";
+
+                          const value = col.formula
+                            ? calc(row, col.key, group.modalidadTurno)
+                            : "";
 
                           return (
                             <td
@@ -3238,7 +3597,7 @@ export default function SeguimientoTotalizadoresU400({
                                   fmtFormula(value, col)
                                 )
                               ) : (
-                                renderInput(row, originalIndex, col, colIndex)
+                                renderInput(row, originalIndex, col, colIndex, group.modalidadTurno)
                               )}
                             </td>
                           );
@@ -3558,6 +3917,20 @@ export default function SeguimientoTotalizadoresU400({
   color: #a8b7ca;
 }
 
+.excelTable {
+  --group-divider: #a3b4c8;
+}
+
+.u400-dark .excelTable {
+  --group-divider: #60758f;
+}
+
+.excelTable thead tr:first-child th:not(:last-child),
+.excelTable thead tr:nth-child(2) th:is(${groupEndSelectors}),
+.excelTable tbody td:is(${groupEndSelectors}) {
+  border-right: 3px solid var(--group-divider);
+}
+
       `}</style>
       </Box>
     </ThemeProvider>
@@ -3668,11 +4041,49 @@ function ProfessionalTooltip({
   );
 }
 
-function Kpi({ title, value, tooltip, alert }) {
+const KPI_COLORS = {
+  ren: {
+    light: { bg: "#eaf2fc", border: "#c3d7ee", text: "#244a70" },
+    dark: { bg: "#20354a", border: "#3c5774", text: "#c4ddf4" },
+  },
+  produccion: {
+    light: { bg: "#eaf5ef", border: "#c4e0d0", text: "#245c42" },
+    dark: { bg: "#203a30", border: "#3b6150", text: "#bfe5ce" },
+  },
+  tk402: {
+    light: { bg: "#e8f4f1", border: "#bfdfd9", text: "#225e58" },
+    dark: { bg: "#203b3b", border: "#3b6261", text: "#b6e4de" },
+  },
+  fde: {
+    light: { bg: "#fff5e3", border: "#efdbb4", text: "#73531f" },
+    dark: { bg: "#403726", border: "#675637", text: "#f1d9a5" },
+  },
+  traslados: {
+    light: { bg: "#f1edf8", border: "#dbd0eb", text: "#634982" },
+    dark: { bg: "#352e46", border: "#554665", text: "#dfd1f3" },
+  },
+  horas: {
+    light: { bg: "#eef1f6", border: "#d2dbe8", text: "#405575" },
+    dark: { bg: "#2b3649", border: "#465772", text: "#cbdaf3" },
+  },
+};
+
+function Kpi({
+  title,
+  value,
+  subtitle,
+  tooltip,
+  alert,
+  tone = "ren",
+}) {
+
   const theme = useTheme();
   const darkMode = theme.palette.mode === "dark";
 
   const c = (light, dark) => (darkMode ? dark : light);
+
+  const colors = KPI_COLORS[tone] || KPI_COLORS.ren;
+  const palette = darkMode ? colors.dark : colors.light;
 
   const activeTooltip = alert || tooltip;
 
@@ -3680,21 +4091,23 @@ function Kpi({ title, value, tooltip, alert }) {
     <Paper
       elevation={0}
       sx={{
-        minWidth: 170,
-        flex: 1,
-        p: 1.5,
+        minWidth: 0,
+        minHeight: 75,
+        px: 1.25,
+        py: 0.85,
         borderRadius: 2.5,
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "flex-start",
+        backgroundImage: "none",
 
         border: alert
           ? "1px solid #ef4444"
-          : c(
-            "1px solid #dde3ef",
-            "1px solid #344359"
-          ),
+          : `1px solid ${palette.border}`,
 
         bgcolor: alert
           ? c("#fff1f2", "#492632")
-          : c("#ffffff", "#1b2637"),
+          : palette.bg,
 
         cursor: activeTooltip ? "help" : "default",
 
@@ -3711,7 +4124,7 @@ function Kpi({ title, value, tooltip, alert }) {
 
             borderColor: alert
               ? "#dc2626"
-              : c("#b9c8dc", "#49617d"),
+              : palette.text,
 
             boxShadow: alert
               ? "0 8px 22px rgba(220, 38, 38, 0.16)"
@@ -3728,8 +4141,13 @@ function Kpi({ title, value, tooltip, alert }) {
         color={
           alert
             ? c("#991b1b", "#fecaca")
-            : "text.secondary"
+            : palette.text
         }
+        sx={{
+          fontSize: 12,
+          lineHeight: 1.25,
+          minHeight: 30,
+        }}
         fontWeight={800}
       >
         {alert ? "⚠ " : ""}
@@ -3742,11 +4160,15 @@ function Kpi({ title, value, tooltip, alert }) {
         color={
           alert
             ? c("#991b1b", "#fecaca")
-            : c("#12345b", "#ffffff")
+            : palette.text
         }
+        sx={{
+          fontVariantNumeric: "tabular-nums",
+          overflowWrap: "anywhere",
+        }}
         lineHeight={1.2}
       >
-        {value || "0"}
+        {value === "" || value == null ? "—" : value}
       </Typography>
     </Paper>
   );
