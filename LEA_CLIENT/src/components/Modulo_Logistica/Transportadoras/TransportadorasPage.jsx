@@ -67,7 +67,10 @@ const TransportadorasLogisticaPage = () => {
   // ===============================
   const fetchEmpresas = async () => {
     try {
-      const res = await axios.get(API_URL);
+      const res = await axios.get(API_URL, {
+        withCredentials: true,
+      });
+
       setEmpresas(Array.isArray(res.data) ? res.data : []);
     } catch (error) {
       console.error("Error al obtener transportadoras:", error);
@@ -139,9 +142,14 @@ const TransportadorasLogisticaPage = () => {
       });
 
       if (editingId) {
-        await axios.put(`${API_URL}/${editingId}`, payload);
+        await axios.put(`${API_URL}/${editingId}`, payload, {
+          withCredentials: true,
+        });
+
       } else {
-        await axios.post(API_URL, payload);
+        await axios.post(API_URL, payload, {
+          withCredentials: true,
+        });
       }
 
       Swal.close();
@@ -214,7 +222,9 @@ const TransportadorasLogisticaPage = () => {
         didOpen: () => Swal.showLoading(),
       });
 
-      await axios.delete(`${API_URL}/${id}`);
+      await axios.delete(`${API_URL}/${id}`, {
+        withCredentials: true,
+      });
 
       Swal.close();
 

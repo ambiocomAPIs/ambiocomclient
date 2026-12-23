@@ -677,7 +677,7 @@ const IngresoDataDespachoModal = ({
       return !columnasBloqueadas.includes(col.key) &&
         CAMPOS_EDITABLES_LABORATORIO.has(col.key);
     }
-    
+
     if (!isAuth || !roleNorm) return false;
     // CONTROL ESPECÍFICO PARA FLETE FACTURADO
     if (col.key === FLETE_FACTURADO_KEY) {
@@ -756,9 +756,15 @@ const IngresoDataDespachoModal = ({
     try {
       const [conductoresRaw, clientesRaw, transportadorasRaw] =
         await Promise.all([
-          axios.get("https://ambiocomserver.onrender.com/api/conductores"),
-          axios.get(CLIENTES_URL, { withCredentials: true }),
-          axios.get(TRANSPORTADORAS_URL),
+          axios.get("https://ambiocomserver.onrender.com/api/conductores", {
+            withCredentials: true,
+          }),
+          axios.get(CLIENTES_URL, {
+            withCredentials: true,
+          }),
+          axios.get(TRANSPORTADORAS_URL, {
+            withCredentials: true,
+          }),
         ]);
 
       const conductores = (conductoresRaw.data ?? []).map((c) => {
@@ -831,7 +837,10 @@ const IngresoDataDespachoModal = ({
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
 
     try {
-      const res = await axios.get("https://ambiocomserver.onrender.com/api/personal");
+      const res = await axios.get(
+        "https://ambiocomserver.onrender.com/api/personal",
+        { withCredentials: true }
+      );
       const personal = Array.isArray(res.data) ? res.data : [];
 
       // OJO: usa exactamente los valores de tu BD
@@ -973,11 +982,21 @@ const IngresoDataDespachoModal = ({
       }
     }
 
+    // refreshCatalogos();
+    // refreshPersonal();
+    // refreshProductosTTL();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || loadingAuth || !isAuth) return;
+
     refreshCatalogos();
     refreshPersonal();
     refreshProductosTTL();
+
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, loadingAuth, isAuth]);
 
   useEffect(() => {
     if (!open) return;

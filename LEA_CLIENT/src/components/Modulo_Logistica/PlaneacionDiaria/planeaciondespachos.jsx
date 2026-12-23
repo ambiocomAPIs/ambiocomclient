@@ -419,10 +419,10 @@ const ProgramacionDespachoDiariaPage = () => {
     setCatalogLoading(true);
     try {
       const results = await Promise.allSettled([
-        axios.get(API_CONDUCTORES),
+        axios.get(API_CONDUCTORES, { withCredentials: true }),
         axios.get(API_CLIENTES, { withCredentials: true }),
         axios.get(API_PRODUCTOS, { withCredentials: true }),
-        axios.get(API_TRANSPORTADORAS),
+        axios.get(API_TRANSPORTADORAS, { withCredentials: true }),
       ]);
       const sourceNames = ["conductores", "clientes", "productos", "transportadoras"];
       const errores = results.flatMap((r, i) => r.status === "rejected" ? [sourceNames[i]] : []);
@@ -2242,7 +2242,7 @@ const ProgramacionDespachoDiariaPage = () => {
                                       textAlign: col.key === "cantidad" ? "right" : "left",
                                       border: 0, borderRadius: 0, outline: "none", boxShadow: "none",
                                       py: 0, px: 1, m: 0, bgcolor: "transparent", color: "#101828",
-              
+
                                       "&:focus": { border: 0, outline: "none", boxShadow: "none", bgcolor: "transparent" },
                                     }} />
                                 </Box>
