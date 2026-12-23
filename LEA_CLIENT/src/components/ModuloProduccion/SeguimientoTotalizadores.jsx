@@ -66,6 +66,7 @@ const visualColumns = [
   { key: "prodInicio", label: "Inicio Turno", editable: true, w: 118 },
   { key: "prodFinal", label: "Final turno", editable: true, w: 118 },
   { key: "prodTotal", label: "Producido", formula: true, w: 110 },
+  { key: "produccionIndustrial", label: "Industrial (L)", editable: true, type: "number", w: 200, },
 
   { key: "fdeInicio", label: "Inicio FDE", editable: true, w: 118 },
   { key: "fdeFinal", label: "Final FDE", editable: true, w: 118 },
@@ -128,6 +129,7 @@ const visualColumns = [
 const groupHeaders = [
   { label: "Flujómetro Totalizador REN", span: 5, className: "gBlue" },
   { label: "Flujómetro Totalizador Producción", span: 3, className: "gGreen" },
+  { label: "Producción de industrial", span: 1, className: "gGreen" },
   { label: "Flujómetro FDE", span: 4, className: "gFde" },
   { label: "Control de horas de producción", span: 3, className: "gGreen" },
   { label: "TK402A", span: 2, className: "gYellow" },
@@ -246,6 +248,18 @@ const isTurno12HorasValue = (value) => {
   return turno === "Turno 4" || turno === "Turno 5";
 };
 
+const leerProduccionIndustrial = (valor) => {
+  const texto = String(valor ?? "").trim();
+
+  if (!texto) return null;
+
+  const numero = Number(texto.replace(",", "."));
+
+  return Number.isFinite(numero) && numero >= 0
+    ? numero
+    : null;
+};
+
 const blankRow = (id, fecha = "") => ({
   id,
   fecha,
@@ -254,6 +268,7 @@ const blankRow = (id, fecha = "") => ({
   renFinal: "",
   prodInicio: "",
   prodFinal: "",
+  produccionIndustrial: "",
   fdeInicio: "",
   fdeFinal: "",
   horasFDE: "",
@@ -415,6 +430,7 @@ const ROW_SAVE_KEYS = [
   "renFinal",
   "prodInicio",
   "prodFinal",
+  "produccionIndustrial",
   "fdeInicio",
   "fdeFinal",
   "horasFDE",
@@ -438,7 +454,9 @@ const ROW_SAVE_KEYS = [
 
 const normalizeRowForSave = (row = {}) =>
   ROW_SAVE_KEYS.reduce((acc, key) => {
-    acc[key] = row?.[key] ?? "";
+    acc[key] = key === "produccionIndustrial"
+      ? leerProduccionIndustrial(row?.[key])
+      : row?.[key] ?? "";
     return acc;
   }, {});
 
@@ -1113,6 +1131,10 @@ export default function SeguimientoTotalizadoresU400({
 
   const calc = (row, key, modalidadTurno) => {
 
+    if (key === "produccionIndustrial") {
+      return leerProduccionIndustrial(row?.produccionIndustrial) ?? "";
+    }
+
     if (
       [
         "horasProgramadas",
@@ -1385,7 +1407,7 @@ export default function SeguimientoTotalizadoresU400({
     });
   };
 
-  const baseFormulaKeys = ["renConsumo", "prodTotal", "fdeTotal", "tk402Total", "renNivelTotal", "ab801Total"];
+  const baseFormulaKeys = ["renConsumo", "prodTotal", "fdeTotal", "produccionIndustrial", "tk402Total", "renNivelTotal", "ab801Total"];
 
   const addErrorMetrics = (base) => {
     const hasProdTk402 =
@@ -1493,6 +1515,7 @@ export default function SeguimientoTotalizadoresU400({
     const sums = {
       renConsumo: 0,
       prodTotal: 0,
+      produccionIndustrial: 0,
       fdeTotal: 0,
       tk402Total: 0,
       renNivelTotal: 0,
@@ -1502,6 +1525,7 @@ export default function SeguimientoTotalizadoresU400({
     const validCounts = {
       renConsumo: 0,
       prodTotal: 0,
+      produccionIndustrial: 0,
       fdeTotal: 0,
       tk402Total: 0,
       renNivelTotal: 0,
@@ -1581,24 +1605,12 @@ export default function SeguimientoTotalizadoresU400({
 
   };
 
-  /**
-   * Acumula exclusivamente los TOTAL DÍA ya calculados.
-   *
-   * Flujo:
-   * 1. Cada grupo visible se totaliza por fecha.
-   * 2. Los totales diarios se acumulan dentro del rango Desde/Hasta.
-   * 3. Si el rango está restablecido, se acumulan completos el mes anterior
-   *    y el mes principal.
-   *
-   * No vuelve a interpretar lecturas inicio/final en esta etapa; únicamente
-   * suma los resultados diarios, igual que una suma de la columna TOTAL DÍA
-   * en Excel.
-   */
   const sumDailyTotals = (dailyTotals = []) => {
 
     const sums = {
       renConsumo: 0,
       prodTotal: 0,
+      produccionIndustrial: 0,
       fdeTotal: 0,
       tk402Total: 0,
       renNivelTotal: 0,
@@ -1608,6 +1620,7 @@ export default function SeguimientoTotalizadoresU400({
     const validCounts = {
       renConsumo: 0,
       prodTotal: 0,
+      produccionIndustrial: 0,
       fdeTotal: 0,
       tk402Total: 0,
       renNivelTotal: 0,
@@ -1673,6 +1686,7 @@ export default function SeguimientoTotalizadoresU400({
     return {
       ...row,
       ...formulas,
+      produccionIndustrial: leerProduccionIndustrial(row.produccionIndustrial),
       horasProgramadas:
         modalidadTurno === "12H" && posicionTurnoDia === 3
           ? null
@@ -1836,6 +1850,7 @@ export default function SeguimientoTotalizadoresU400({
       prodInicio: "Producción - Inicio",
       prodFinal: "Producción - Final",
       prodTotal: "Producción - Total",
+      produccionIndustrial: "Producción de industrial (L)",
 
       fdeInicio: "FDE - Inicio",
       fdeFinal: "FDE - Final",
@@ -1884,7 +1899,11 @@ export default function SeguimientoTotalizadoresU400({
           construirFila((col) => {
             if (col.diaria) return "";
 
-            if (col.formula || col.key === "horasProgramadas") {
+            if (
+              col.formula ||
+              col.key === "horasProgramadas" ||
+              col.key === "produccionIndustrial"
+            ) {
               return calc(row, col.key, group.modalidadTurno);
             }
 
@@ -2347,6 +2366,7 @@ export default function SeguimientoTotalizadoresU400({
   };
 
   const pasteFromExcel = (event, rowIndex, colIndex) => {
+
     const text = event.clipboardData.getData("text/plain");
     if (!text.includes("\t") && !text.includes("\n")) return;
     event.preventDefault();
@@ -2384,6 +2404,14 @@ export default function SeguimientoTotalizadoresU400({
           const value = col.type === "date" ? normalizeDate(cell) : col.selectTurno ? normalizeTurnoValue(cell) : cell;
 
           if (
+            col.key === "produccionIndustrial" &&
+            value.trim() !== "" &&
+            leerProduccionIndustrial(value) === null
+          ) {
+            return;
+          }
+
+          if (
             col.key === "horasFDE" &&
             !/^(?:\d+(?:[.,]\d*)?)?$/.test(value)
           ) {
@@ -2396,7 +2424,10 @@ export default function SeguimientoTotalizadoresU400({
 
           next[targetRow] = {
             ...next[targetRow],
-            [col.inputKey || col.key]: value,
+            [col.inputKey || col.key]:
+              col.key === "produccionIndustrial"
+                ? leerProduccionIndustrial(value) ?? ""
+                : value,
           };
 
           if (col.type === "date") {
@@ -2471,6 +2502,35 @@ export default function SeguimientoTotalizadoresU400({
   };
 
   const renderInput = (row, rowIndex, col, colIndex, modalidadTurno) => {
+
+    if (col.key === "produccionIndustrial") {
+      return (
+        <input
+          className="excelInput"
+          type="number"
+          inputMode="decimal"
+          min={0}
+          step="any"
+          placeholder="—"
+          value={row.produccionIndustrial ?? ""}
+          onChange={(e) => {
+            const value = e.target.value;
+
+            if (
+              !e.target.validity.badInput &&
+              (value === "" ||
+                leerProduccionIndustrial(value) !== null)
+            ) {
+              setCell(rowIndex, col.key, value);
+            }
+          }}
+          onPaste={(e) => pasteFromExcel(e, rowIndex, colIndex)}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={flushPendingSave}
+          disabled={registroLoading}
+        />
+      );
+    }
 
     if (col.key === "horasFDE") {
       const errorHoras =
@@ -2753,130 +2813,6 @@ export default function SeguimientoTotalizadoresU400({
                 flexWrap="wrap"
                 useFlexGap
               >
-
-                <ProfessionalTooltip
-                  title="Estado de sincronización"
-                  description={
-                    registroLoading
-                      ? "El módulo está consultando la información guardada en MongoDB."
-                      : `Estado actual: ${saveState}. Los cambios se guardan automáticamente.`
-                  }
-                  formula="Una sola operación de autoguardado para los meses modificados"
-                >
-                  <Chip
-                    size="small"
-                    label={registroLoading ? "Cargando registro..." : saveState}
-                    color={
-                      saveState.startsWith("Guardando") || registroLoading
-                        ? "warning"
-                        : saveState === "Error guardando BD" ||
-                          saveState === "Sin conexión con BD"
-                          ? "error"
-                          : "success"
-                    }
-                    variant="outlined"
-                    sx={{
-                      cursor: "help",
-                      fontWeight: 750,
-                      bgcolor: c("#ffffff", "#202d40"),
-                    }}
-                  />
-                </ProfessionalTooltip>
-
-                <ProfessionalTooltip
-                  title="Catálogo de tanques"
-                  description={
-                    tanquesError
-                      ? `No fue posible consultar el catálogo: ${tanquesError}.`
-                      : `Se encuentran disponibles ${tanqueOptions.length} tanques para seleccionar en las columnas de consumo por niveles.`
-                  }
-                  formula="El factor del tanque se carga automáticamente al seleccionarlo"
-                >
-                  <Chip
-                    size="small"
-                    label={
-                      tanquesLoading
-                        ? "Cargando tanques..."
-                        : tanquesError || `${tanqueOptions.length} tanques`
-                    }
-                    color={tanquesError ? "warning" : "primary"}
-                    variant="outlined"
-                    sx={{
-                      cursor: "help",
-                      fontWeight: 750,
-                      bgcolor: c("#ffffff", "#202d40"),
-                    }}
-                  />
-                </ProfessionalTooltip>
-
-                <ProfessionalTooltip
-                  title="Ventana de análisis"
-                  description={`La tabla contiene ${formatMonthLabel(
-                    twoMonthWindow.previous
-                  )} y ${formatMonthLabel(
-                    twoMonthWindow.current
-                  )}. Los acumulados responden al rango Desde/Hasta actualmente visible.`}
-                  formula={`${rangeFrom || windowRange.from} → ${rangeTo || windowRange.to
-                    }`}
-                >
-                  <Chip
-                    size="small"
-                    label={`${formatMonthLabel(
-                      twoMonthWindow.previous
-                    )} + ${formatMonthLabel(twoMonthWindow.current)}`}
-                    color="secondary"
-                    variant="outlined"
-                    sx={{
-                      cursor: "help",
-                      fontWeight: 750,
-                      bgcolor: c("#ffffff", "#202d40"),
-                    }}
-                  />
-                </ProfessionalTooltip>
-
-                {/* <ProfessionalTooltip
-                  title={
-                    negativeValidation.incidentCount
-                      ? "Validación operativa con alertas"
-                      : "Validación operativa correcta"
-                  }
-                  description={
-                    negativeValidation.incidentCount
-                      ? `Se detectaron ${negativeValidation.incidentCount} secuencias de lectura inconsistentes en ${negativeValidation.affectedRows} fila(s) y ${negativeValidation.affectedDays} día(s) del rango visible. Las celdas rojas muestran el origen del cálculo.`
-                      : "No se detectaron consumos operativos negativos en las lecturas visibles."
-                  }
-                  formula={
-                    negativeValidation.incidentCount
-                      ? `${negativeValidation.negativeDailyTotals} TOTAL DÍA negativo(s) derivados de las lecturas marcadas`
-                      : `${rangeFrom || windowRange.from} → ${rangeTo || windowRange.to
-                      }`
-                  }
-                >
-                  <Chip
-                    size="small"
-                    label={
-                      negativeValidation.incidentCount
-                        ? `${negativeValidation.incidentCount} alerta(s) negativa(s)`
-                        : "Sin valores negativos"
-                    }
-                    color={negativeValidation.incidentCount ? "error" : "success"}
-                    variant={
-                      negativeValidation.incidentCount ? "filled" : "outlined"
-                    }
-                    sx={{
-                      cursor: "help",
-                      fontWeight: 850,
-                      ...(negativeValidation.incidentCount
-                        ? {
-                          boxShadow:
-                            "0 4px 12px rgba(211, 47, 47, 0.18)",
-                        }
-                        : {
-                          bgcolor: "#ffffff",
-                        }),
-                    }}
-                  />
-                </ProfessionalTooltip> */}
 
                 <Button
                   variant="contained"
@@ -3360,51 +3296,156 @@ export default function SeguimientoTotalizadoresU400({
         >
           <Stack
             direction="row"
+            justifyContent="space-between"
             alignItems="center"
             spacing={1.5}
             flexWrap="wrap"
             useFlexGap
+            sx={{ width: "100%" }}
           >
-            <Typography
-              variant="subtitle2"
-              fontWeight={900}
-              color="text.primary"
-              lineHeight={1.15}
+            {/* GRUPO IZQUIERDO: Título y fechas */}
+            <Stack
+              direction="row"
+              alignItems="center"
+              spacing={1.5}
+              flexWrap="wrap"
+              useFlexGap
             >
-              Indicadores del rango
-            </Typography>
-
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              fontWeight={600}
-            >
-              {rangeFrom || windowRange.from} — {rangeTo || windowRange.to}
-            </Typography>
-            <Tooltip arrow title={kpisExpanded ? "Ocultar indicadores" : "Mostrar indicadores"}>
-              <IconButton
-                size="small"
-                onClick={() => setKpisExpanded((prev) => !prev)}
-                sx={{
-                  ml: "auto",
-                  width: 26,
-                  height: 26,
-                  border: "1px solid",
-                  borderColor: c("#c9d5e5", "#46566d"),
-                  bgcolor: c("#f8fafc", "#202d40"),
-                  color: c("#245ea8", "#93c5fd"),
-                  "&:hover": {
-                    bgcolor: c("#e8f1fd", "#2c4059"),
-                  },
-                }}
+              <Typography
+                variant="subtitle2"
+                fontWeight={900}
+                color="text.primary"
+                lineHeight={1.15}
               >
-                {kpisExpanded ? (
-                  <KeyboardArrowUpRoundedIcon fontSize="small" />
-                ) : (
-                  <KeyboardArrowDownRoundedIcon fontSize="small" />
-                )}
-              </IconButton>
-            </Tooltip>
+                Indicadores del rango
+              </Typography>
+
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                fontWeight={600}
+              >
+                {rangeFrom || windowRange.from} — {rangeTo || windowRange.to}
+              </Typography>
+            </Stack>
+
+            {/* GRUPO DERECHO: Chips y botón de expansión */}
+            <Stack
+              direction="row"
+              alignItems="center"
+              justifyContent="flex-end"
+              spacing={0.75}
+              flexWrap="wrap"
+              useFlexGap
+            >
+              <ProfessionalTooltip
+                title="Estado de sincronización"
+                description={
+                  registroLoading
+                    ? "El módulo está consultando la información guardada en MongoDB."
+                    : `Estado actual: ${saveState}. Los cambios se guardan automáticamente.`
+                }
+                formula="Una sola operación de autoguardado para los meses modificados"
+              >
+                <Chip
+                  size="small"
+                  label={registroLoading ? "Cargando registro..." : saveState}
+                  color={
+                    saveState.startsWith("Guardando") || registroLoading
+                      ? "warning"
+                      : saveState === "Error guardando BD" ||
+                        saveState === "Sin conexión con BD"
+                        ? "error"
+                        : "success"
+                  }
+                  variant="outlined"
+                  sx={{
+                    cursor: "help",
+                    fontWeight: 750,
+                    bgcolor: c("#ffffff", "#202d40"),
+                  }}
+                />
+              </ProfessionalTooltip>
+
+              <ProfessionalTooltip
+                title="Catálogo de tanques"
+                description={
+                  tanquesError
+                    ? `No fue posible consultar el catálogo: ${tanquesError}.`
+                    : `Se encuentran disponibles ${tanqueOptions.length} tanques para seleccionar en las columnas de consumo por niveles.`
+                }
+                formula="El factor del tanque se carga automáticamente al seleccionarlo"
+              >
+                <Chip
+                  size="small"
+                  label={
+                    tanquesLoading
+                      ? "Cargando tanques..."
+                      : tanquesError || `${tanqueOptions.length} tanques`
+                  }
+                  color={tanquesError ? "warning" : "primary"}
+                  variant="outlined"
+                  sx={{
+                    cursor: "help",
+                    fontWeight: 750,
+                    bgcolor: c("#ffffff", "#202d40"),
+                  }}
+                />
+              </ProfessionalTooltip>
+
+              <ProfessionalTooltip
+                title="Ventana de análisis"
+                description={`La tabla contiene ${formatMonthLabel(
+                  twoMonthWindow.previous
+                )} y ${formatMonthLabel(
+                  twoMonthWindow.current
+                )}. Los acumulados responden al rango Desde/Hasta actualmente visible.`}
+                formula={`${rangeFrom || windowRange.from} → ${rangeTo || windowRange.to
+                  }`}
+              >
+                <Chip
+                  size="small"
+                  label={`${formatMonthLabel(
+                    twoMonthWindow.previous
+                  )} + ${formatMonthLabel(twoMonthWindow.current)}`}
+                  color="secondary"
+                  variant="outlined"
+                  sx={{
+                    cursor: "help",
+                    fontWeight: 750,
+                    bgcolor: c("#ffffff", "#202d40"),
+                  }}
+                />
+              </ProfessionalTooltip>
+
+              <Tooltip
+                arrow
+                title={kpisExpanded ? "Ocultar indicadores" : "Mostrar indicadores"}
+              >
+                <IconButton
+                  size="small"
+                  onClick={() => setKpisExpanded((prev) => !prev)}
+                  sx={{
+                    flexShrink: 0,
+                    width: 26,
+                    height: 26,
+                    border: "1px solid",
+                    borderColor: c("#c9d5e5", "#46566d"),
+                    bgcolor: c("#f8fafc", "#202d40"),
+                    color: c("#245ea8", "#93c5fd"),
+                    "&:hover": {
+                      bgcolor: c("#e8f1fd", "#2c4059"),
+                    },
+                  }}
+                >
+                  {kpisExpanded ? (
+                    <KeyboardArrowUpRoundedIcon fontSize="small" />
+                  ) : (
+                    <KeyboardArrowDownRoundedIcon fontSize="small" />
+                  )}
+                </IconButton>
+              </Tooltip>
+            </Stack>
           </Stack>
 
           <Collapse in={kpisExpanded} timeout="auto" unmountOnExit>

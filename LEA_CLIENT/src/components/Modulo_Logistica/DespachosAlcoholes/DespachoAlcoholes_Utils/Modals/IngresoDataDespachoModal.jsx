@@ -548,8 +548,6 @@ const IngresoDataDespachoModal = ({
 
   const canEditResponsableRecibo = isAuth && RESPONSABLE_RECIBO_ROLES.includes(roleNorm);
 
-  // El formulario se administra localmente dentro del modal.
-  // Así, cada tecla ya no obliga a renderizar nuevamente toda la tabla del componente padre.
   const cloneForm = (source) => ({
     ...(source ?? {}),
     fecha: source?.fecha ?? "",
@@ -622,7 +620,6 @@ const IngresoDataDespachoModal = ({
       };
     });
   };
-  //tanques desde el contexto para el select
 
   const tanquesArray = useMemo(() => {
     // por si el contexto trae: []  o  {data: []}  o  {tanques: []}
@@ -670,6 +667,7 @@ const IngresoDataDespachoModal = ({
     const byValue = new Map(tanquesOptions.map((o) => [o.value, o]));
     return names.map((n) => byValue.get(n) ?? { value: n, label: n });
   }, [form?.lecturas?.tanque_salida, tanquesOptions]);
+
   // ****************************************************************
   const canRoleEditColumn = (col) => {
 
@@ -771,16 +769,15 @@ const IngresoDataDespachoModal = ({
         const nombre = String(`${c.nombres ?? ""} ${c.apellidos ?? ""}`).trim();
 
         return {
-          value: nombre, // lo que guardas en lecturas.nombre_conductor
+          value: nombre, 
           label: `${nombre} - ${c.placaVehiculo ?? ""} - ${c.carroseria ?? ""
             }`.trim(),
           placa: String(c.placaVehiculo ?? "").trim(),
-          remolque: String(c.remolque ?? c.placaRemolque ?? "").trim(), // ajusta al nombre real en tu API
+          remolque: String(c.remolque ?? c.placaRemolque ?? "").trim(),
           carroceria: String(c.carroseria ?? "").trim(),
         };
       });
 
-      // ✅ SOLO el campo "cliente" (y quitar duplicados)
       const clientesDB = Array.isArray(clientesRaw.data)
         ? clientesRaw.data
         : [];
@@ -813,7 +810,6 @@ const IngresoDataDespachoModal = ({
         transportadoras,
       }));
 
-      // si el conductor actual no existe, lo limpia (tu lógica)
       setForm((prev) => {
         const actual = prev?.lecturas?.nombre_conductor ?? "";
         const existe = conductores.some((c) => c.value === actual);
@@ -824,7 +820,6 @@ const IngresoDataDespachoModal = ({
         };
       });
 
-      // cache
       saveCache("conductores", conductores);
       saveCache("clientes", clientes);
       saveCache("transportadoras", transportadoras);
@@ -843,7 +838,6 @@ const IngresoDataDespachoModal = ({
       );
       const personal = Array.isArray(res.data) ? res.data : [];
 
-      // OJO: usa exactamente los valores de tu BD
       const personalAnalistas = personal
         .filter((p) => String(p.area ?? "").trim() === "Laboratorio")
         .map((p) => {
@@ -872,7 +866,6 @@ const IngresoDataDespachoModal = ({
 
         const exists = (opts, v) => (opts ?? []).some((o) => o.value === v);
 
-        // analistas
         if (
           next[PERSONAL_ANALISTA_KEY] &&
           !exists(personalAnalistas, next[PERSONAL_ANALISTA_KEY])
@@ -880,7 +873,6 @@ const IngresoDataDespachoModal = ({
           next[PERSONAL_ANALISTA_KEY] = "";
         }
 
-        // logistica
         for (const k of PERSONAL_LOGISTICA_KEYS) {
           if (next[k] && !exists(personalLogistica, next[k])) {
             next[k] = "";
@@ -902,7 +894,6 @@ const IngresoDataDespachoModal = ({
     "observaciones",
   ];
 
-  // funcion bloquea . ,
   const bloquearPegado = (key) => (e) => {
     if (CAMPOS_PERMITEN_DECIMALES.includes(key)) return;
     const texto = e.clipboardData.getData("text");

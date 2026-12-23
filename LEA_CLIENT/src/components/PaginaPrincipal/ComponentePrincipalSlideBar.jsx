@@ -46,6 +46,7 @@ import PanelHoras from '../PanelHoras';
 import InventarioCarbonMadera from '../InventarioCarbonMadera';
 import PatioCarbonMadera from '../ModuloProduccion/PatioCarbonMadera.jsx'
 import SeguimientoTotalizadores from '../ModuloProduccion/SeguimientoTotalizadores.jsx'
+import InformeDiarioProduccion from '../ModuloProduccion/InformeDiarioProduccion.jsx';
 // Modulo Talento Humano
 import GestionPostulacionesWebflow from '../Modulo_TalentoHumano/GestionPostulacionesWebflow.jsx'
 import GestionVacantesWebflowCMS from '../Modulo_TalentoHumano/GestionVacantesWebflowCMS.jsx';
@@ -124,7 +125,7 @@ import {
     Driver, ClientIcon, TruckCompany, ProductDespacho, DevIcon, PersonalIcons, plannerIconDate, logsIcon, VesselTkIcon, VesselTkIconChemical, ListToDoIcon, ArcadeIcon,
     WaterTankIcon, VentasIcon, WaterKeyIcon, DestileryIcon, LoteTankIcon, ProveedorIcon, financeIconMoney, rutaIcon, CalderaIcon, DataSeguimientoIocn, weightliftIcon,
     IconFleteCost, IconBasculaAmbiocom, IconSCADANiveles, IconBusquedaEmpleo, IconVacantesTH, IconWebFlow, ArtificialInteligenceIcon, dataAnalisisIcon, TankVesselIcon,
-    KanbanIconRice, externalAccountant, InformGraph
+    KanbanIconRice, externalAccountant, InformGraph, IconInformProduccion
 } from '../../utils/icons/SvgIcons.js'
 
 // importacion contexto de tanques
@@ -246,6 +247,7 @@ export default function EmpresarialPrincipalSchedulerApp() {
             roles: ["admin", "developer", "supervisor"],
             icon: <img src={factoryIcon} alt="Despacho" style={{ width: 25, height: 25 }} />,
             subItems: [
+                { text: 'Informe diario producción', subKey: 'Informediariodeproduccion', /* roles: ["admin","supervisor"], */ icon: <img src={IconInformProduccion} alt="Despacho" style={{ width: 25, height: 25 }} /> },
                 { text: 'Inventario de insumos', subKey: 'Inventariodeinsumos', /* roles: ["admin","supervisor"], */ icon: <img src={inventoryIcon} alt="Despacho" style={{ width: 25, height: 25 }} /> },
                 { text: 'Tanques Jornaleros', subKey: 'Tanquesjornaleros', roles: ["admin", "developer", "liderlogistica", "gerencialogistica", "supervisor"], icon: <img src={rulerIcon} alt="tanquesjornaleros" style={{ width: 25, height: 25 }} /> },
                 { text: 'Maestro de Tanques', subKey: 'tanquescrud', /* roles: ["admin"], */ icon: <img src={tanqueIcon} alt="tanquescrud" style={{ width: 25, height: 25 }} /> },
@@ -576,6 +578,7 @@ export default function EmpresarialPrincipalSchedulerApp() {
             //Produccion
             case 'patiodecarbonymadera': return <PatioCarbonMadera />;
             case 'seguimientototalizadores': return <SeguimientoTotalizadores />;
+            case 'Informediariodeproduccion': return <InformeDiarioProduccion />;
             //informes
             case 'Inventariodeoh': return <InformeAlcoholes />;
             //logistica
