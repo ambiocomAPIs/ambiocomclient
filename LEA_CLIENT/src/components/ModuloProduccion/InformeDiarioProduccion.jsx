@@ -1,5 +1,7 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import axios from "axios";
 import { Box, Paper, Table } from "@mui/material";
+import ExportarInformeProduccionPNG from "./utils/utils_report/ExportarInformeProduccionPNG";
 import {
     FactoryOutlined, StorageOutlined, ScienceOutlined, LayersOutlined,
     ForestOutlined, WaterDropOutlined, ScheduleOutlined, SettingsOutlined,
@@ -9,7 +11,48 @@ import {
     AgricultureOutlined, GrassOutlined,
 } from "@mui/icons-material";
 
-// ───────────────────── DATOS DE PRUEBA ─────────────────────
+// ───────────────────── CONFIGURACIÓN U400 ─────────────────────
+const TOTALIZADORES_API_URL =
+    "https://ambiocomserver.onrender.com/api/seguimiento-totalizadores/ventana";
+
+const BITACORA_API_URL =
+    "https://ambiocomserver.onrender.com/api/bitacora/getbyfechayturno";
+
+const MEDIDORES_AGUA_API_URL =
+    "https://ambiocomserver.onrender.com/api/medidoresagua";
+
+const COMBUSTIBLES_API_URL =
+    "https://ambiocomserver.onrender.com/api/consumos-combustibles/rango";
+
+// Los stocks de patio excluyen las tolvas. Los consumos son diarios,
+// en toneladas, y la mezcla contiene los tres combustibles.
+const CATEGORIAS_COMBUSTIBLES = [
+    { clave: "carbon", nombre: "Carbón", campoConsumo: "consumoCarbon", campoStock: "finalCarbonPatio", campoPct: "porcentajeCarbon", color: "#1685e8" },
+    { clave: "madera", nombre: "Madera", campoConsumo: "consumoMadera", campoStock: "finalMaderaPatio", campoPct: "porcentajeMadera", color: "#5dbb28" },
+    { clave: "bagazo", nombre: "Bagazo", campoConsumo: "consumoBagazo", campoStock: "finalBagazoPatio", campoPct: "porcentajeBagazo", color: "#e9a72c" },
+];
+
+// Lecturas acumuladas en m³. Toda la tabla y sus consumos se muestran en L.
+const LITROS_POR_M3 = 1000;
+
+// Mantener las seis filas del informe. No equiparar otros medidores con
+// Ósmosis o Potable: esas dos fuentes todavía no están identificadas.
+const FILAS_MEDIDORES_AGUA = [
+    { nombre: "Agua de Pozo", claves: ["pozo1", "pozo2"] },
+    { nombre: "Agua de Ósmosis", claves: [] },
+    { nombre: "Agua Caldera", claves: ["caldera"] },
+    { nombre: "Agua Torre", claves: ["reposiciontorre"] },
+    { nombre: "Agua Destilería", claves: ["entradadestileria"] },
+    { nombre: "Agua Potable", claves: [] },
+];
+
+// La meta del día se registra en el primer turno, según la jornada.
+const TURNOS_META_PRODUCCION = [
+    { turno: "TurnoMañana(6:00-14:00)", horario: "06:00–14:00" },
+    { turno: "Turno12Horas(06:00-18:00)", horario: "06:00–18:00" },
+];
+
+// ───────────────────── DATOS DE PRUEBA (SOLO SI mostrarDemo=true) ─────────────────────
 // Reemplazar por los datos reales de Coclí al conectar las APIs.
 // Las cifras y las observaciones de este ejemplo no son registros reales.
 export const DATOS_BASE = {
@@ -19,10 +62,10 @@ export const DATOS_BASE = {
     gradoExtraneutro: 96.2,
     horasOperacion: 24,
     produccion: [
-        { nombre: "Extraneutro", grado: "96,2 %", litros: 101000, tono: "blue" },
-        { nombre: "Industrial", grado: "93 %", litros: 32000, tono: "green" },
-        { nombre: "Anhidro", grado: "99,8 %", litros: 10000, tono: "slate" },
-        { nombre: "Otros", grado: "(Neutro / Tafias)", litros: 0, tono: "amber" },
+        { claveU400: "anhidroREN", nombre: "Anhidro", grado: "Consumo REN", litros: null, tono: "slate" },
+        { claveU400: "extraneutro", nombre: "Extraneutro", grado: "96,2 %", litros: null, tono: "blue" },
+        { claveU400: "industrial", nombre: "Industrial", grado: "93 %", litros: null, tono: "green" },
+        { claveU400: "traslado801", nombre: "Traslado 801 A/B", grado: "Volumen trasladado", litros: null, tono: "amber" },
     ],
     inventario: [
         { nombre: "Extraneutro 96,2 %", litros: 520000 },
@@ -30,7 +73,7 @@ export const DATOS_BASE = {
         { nombre: "Anhidro 99,8 %", litros: 203020 },
         { nombre: "Neutro / Otros", litros: 124050 },
     ],
-    insumos: { carbonTon: 16.480, maderaTon: 7.920, quimicosKg: 420, aguaIndustrialL: 199560 },
+    insumos: { carbonTon: 16.480, maderaTon: 7.920, bagazoTon: 0, quimicosKg: 420, aguaIndustrialL: 199560 },
     // Valor independiente del consumo reportado. En este ejemplo coincide
     // con el agua industrial; no se obtiene sumando los seis contadores.
     aguaProcesoL: 199560,
@@ -53,11 +96,312 @@ export const DATOS_BASE = {
     // del ejemplo. Las demás son texto de prueba.
     novedades: [
         "Producción del día acorde a la programación ({cumplimiento} de cumplimiento).",
-        "Mezcla de carbón y madera del día ({carbon} / {madera}).",
+        "Mezcla de carbón, madera y bagazo del día ({carbon} / {madera} / {bagazo}).",
         "Niveles de tolvas en rango operativo (≥ 50 %).",
         "Parámetros de torre y caldera estables.",
     ],
 };
+
+// Estructura de la interfaz: por defecto, ningún valor de ejemplo es real.
+const DATOS_PENDIENTES = {
+    ...DATOS_BASE,
+    fecha: null,
+    programa: null,
+    metaCumplimiento: null,
+    gradoExtraneutro: null,
+    horasOperacion: null,
+    produccion: DATOS_BASE.produccion.map(p => ({ ...p, litros: null })),
+    inventario: DATOS_BASE.inventario.map(p => ({ ...p, litros: null })),
+    insumos: { carbonTon: null, maderaTon: null, bagazoTon: null, quimicosKg: null, aguaIndustrialL: null },
+    aguaProcesoL: null,
+    agua: DATOS_BASE.agua.map(r => ({ ...r, inicio: null, fin: null })),
+    disponibilidad: DATOS_BASE.disponibilidad.map(r => ({
+        ...r, calidad: "—", detalle: "", toneladas: null,
+    })),
+    capacidadPaladaTon: null,
+    alcoholEnProceso: { litros: null, tanque: "" },
+    novedades: [],
+};
+
+// Fecha operativa de Colombia. La ventana se consulta por el MES ACTUAL,
+// aunque el informe corresponda al último día del mes anterior.
+const obtenerFechasInforme = (ahora = new Date()) => {
+    const partes = new Intl.DateTimeFormat("en-CO", {
+        timeZone: "America/Bogota",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+    }).formatToParts(ahora);
+    const extraer = tipo => partes.find(p => p.type === tipo)?.value;
+    const anio = Number(extraer("year"));
+    const mes = Number(extraer("month"));
+    const dia = Number(extraer("day"));
+    return {
+        mesConsulta: `${anio}-${String(mes).padStart(2, "0")}`,
+        fechaConsulta: new Date(Date.UTC(anio, mes - 1, dia - 1))
+            .toISOString().slice(0, 10),
+    };
+};
+
+const leerNumero = valor => Number.isFinite(valor) ? valor : null;
+
+const sumarCompletos = valores =>
+    valores.length > 0 && valores.every(Number.isFinite)
+        ? valores.reduce((suma, valor) => suma + valor, 0)
+        : null;
+
+// El consumo se atribuye al día de cierre de la lectura a las 08:00.
+// Ej. informe del 22: lectura 21/12 08:00 -> 22/12 08:00.
+// El rango se genera a partir de la fecha operativa de Colombia y permite
+// cruzar meses/años sin fechas fijas ni acumular días sin registro.
+const obtenerRangoMedidoresAgua = fechaConsulta => {
+    const inicio = new Date(`${fechaConsulta}T00:00:00Z`);
+    inicio.setUTCDate(inicio.getUTCDate() - 1);
+    return {
+        desde: inicio.toISOString().slice(0, 10),
+        hasta: fechaConsulta,
+    };
+};
+
+// El endpoint responde con fechas DD-MM-YYYY y horas como 08:00 / 08.00.
+const normalizarFechaMedidor = fecha => {
+    const texto = String(fecha ?? "").trim();
+    const partes = texto.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+    if (partes) return `${partes[3]}-${partes[2]}-${partes[1]}`;
+    return /^\d{4}-\d{2}-\d{2}$/.test(texto) ? texto : "";
+};
+
+const esCorteOchoHoras = hora => /^0?8[:.]00$/.test(String(hora ?? "").trim());
+
+const timestampMedidor = registro => {
+    const actualizado = Date.parse(registro?.updatedAt);
+    if (Number.isFinite(actualizado)) return actualizado;
+    const creado = Date.parse(registro?.createdAt);
+    return Number.isFinite(creado) ? creado : 0;
+};
+
+const seleccionarLecturaAgua = (registros, fecha) => {
+    // Hay fechas duplicadas en el histórico: usar la revisión más reciente,
+    // siempre del día exacto y del corte de las 08:00.
+    return registros
+        .filter(registro =>
+            normalizarFechaMedidor(registro?.fecha) === fecha &&
+            esCorteOchoHoras(registro?.hora) &&
+            registro?.lecturas && typeof registro.lecturas === "object" &&
+            !Array.isArray(registro.lecturas)
+        )
+        .sort((a, b) => timestampMedidor(b) - timestampMedidor(a) ||
+            String(b._id ?? "").localeCompare(String(a._id ?? "")))[0] ?? null;
+};
+
+const leerContadorM3 = (lectura, clave) => {
+    const valor = leerNumero(lectura?.lecturas?.[clave]);
+    return valor !== null && valor >= 0 ? valor : null;
+};
+
+const calcularFilaMedidor = (nombre, claves, registroInicio, registroFin) => {
+    const lecturasInicio = claves.map(clave => leerContadorM3(registroInicio, clave));
+    const lecturasFin = claves.map(clave => leerContadorM3(registroFin, clave));
+    const inicioM3 = sumarCompletos(lecturasInicio);
+    const finM3 = sumarCompletos(lecturasFin);
+
+    // Si uno de los pozos reinició su contador, no ocultar esa caída con
+    // el incremento del otro. No se asume ninguna lectura faltante como cero.
+    const requiereRevision = claves.some((_, i) =>
+        Number.isFinite(lecturasInicio[i]) && Number.isFinite(lecturasFin[i]) &&
+        lecturasFin[i] < lecturasInicio[i]
+    );
+    const consumoL = Number.isFinite(inicioM3) && Number.isFinite(finM3) && !requiereRevision
+        ? (finM3 - inicioM3) * LITROS_POR_M3
+        : null;
+
+    return {
+        nombre,
+        inicio: inicioM3 == null ? null : inicioM3 * LITROS_POR_M3,
+        fin: finM3 == null ? null : finM3 * LITROS_POR_M3,
+        consumoL,
+        requiereRevision,
+    };
+};
+
+const construirFilasAgua = (registroInicio, registroFin) =>
+    FILAS_MEDIDORES_AGUA.map(({ nombre, claves }) =>
+        calcularFilaMedidor(nombre, claves, registroInicio, registroFin)
+    );
+
+const extraerResumenMedidoresAgua = (respuesta, desde, hasta) => {
+    if (!Array.isArray(respuesta)) {
+        throw new Error("La respuesta de Medidores de Agua no es válida.");
+    }
+    const registroInicio = seleccionarLecturaAgua(respuesta, desde);
+    const registroFin = seleccionarLecturaAgua(respuesta, hasta);
+    const filas = construirFilasAgua(registroInicio, registroFin);
+
+    // Proceso general es un medidor independiente. No sumar los contadores:
+    // caldera, torre y destilería pueden medir circuitos relacionados.
+    const procesoGeneral = calcularFilaMedidor(
+        "Proceso general", ["procesogeneral"], registroInicio, registroFin
+    );
+
+    const faltantes = [
+        !registroInicio ? desde : null,
+        !registroFin ? hasta : null,
+    ].filter(Boolean);
+
+    return { filas, procesoGeneral, faltantes };
+};
+
+// El endpoint de combustibles es por rango. Consultar el mes de la
+// fecha del informe hasta ese mismo día; nunca usar un mes fijo.
+const obtenerRangoCombustibles = fecha => ({
+    desde: `${fecha.slice(0, 7)}-01`,
+    hasta: fecha,
+});
+
+const numeroNoNegativo = valor => {
+    const numero = leerNumero(valor);
+    return numero !== null && numero >= 0 ? numero : null;
+};
+
+const mapearRegistroCombustibles = registro => {
+    const totales = registro?.totales ?? {};
+    const detalle = Object.entries(registro?.carbons ?? {});
+    const itemsBase = CATEGORIAS_COMBUSTIBLES.map(categoria => {
+        const { clave, campoStock, campoConsumo, campoPct } = categoria;
+        // El detalle sirve para auditar el consolidado; no se mezcla con
+        // las existencias en tolvas ni se recortan saldos negativos.
+        const saldosDetalle = detalle
+            .filter(([id]) => id.startsWith(`${clave}-`))
+            .map(([, fila]) => leerNumero(fila?.final));
+        return {
+            ...categoria,
+            consumoTon: numeroNoNegativo(totales[campoConsumo]),
+            stockPatio: leerNumero(totales[campoStock]),
+            stockDetalle: sumarCompletos(saldosDetalle),
+            porcentajeInformado: numeroNoNegativo(totales[campoPct]),
+        };
+    });
+    const consumoTotal = sumarCompletos(itemsBase.map(item => item.consumoTon));
+
+    // La mezcla reportada debe corresponder al consumo másico de los
+    // tres materiales. Si los porcentajes no están o son inconsistentes,
+    // reconstruirlos únicamente cuando estén los tres consumos.
+    const calculados = itemsBase.map(item => consumoTotal === 0
+        ? 0
+        : Number.isFinite(consumoTotal) && consumoTotal > 0
+            ? item.consumoTon * 100 / consumoTotal
+            : null);
+    const reportadosValidos = calculados.every((pct, i) =>
+        Number.isFinite(pct) &&
+        Number.isFinite(itemsBase[i].porcentajeInformado) &&
+        itemsBase[i].porcentajeInformado <= 100 &&
+        (pct === 0 ? itemsBase[i].porcentajeInformado === 0 : itemsBase[i].porcentajeInformado > 0) &&
+        Math.abs(itemsBase[i].porcentajeInformado - pct) <= 0.01
+    );
+    const items = itemsBase.map((item, i) => ({
+        ...item,
+        porcentaje: reportadosValidos ? item.porcentajeInformado : calculados[i],
+    }));
+    const diferenciasStock = items.filter(item =>
+        Number.isFinite(item.stockPatio) && Number.isFinite(item.stockDetalle) &&
+        Math.abs(item.stockDetalle - item.stockPatio) > 0.00101
+    );
+
+    return {
+        fecha: registro?.fecha ?? null,
+        items,
+        consumoTotal,
+        diferenciasStock,
+        mezclaCalculada: consumoTotal !== null && !reportadosValidos,
+    };
+};
+
+const extraerResumenCombustibles = (respuesta, fechaConsulta) => {
+    if (!respuesta?.ok || !Array.isArray(respuesta.registros)) {
+        throw new Error("La respuesta de Consumos de Combustibles no es válida.");
+    }
+    // Seleccionar únicamente el registro activo del día del informe.
+    // Si existen varias revisiones, conservar la más reciente.
+    const registro = respuesta.registros
+        .filter(r => r?.fecha === fechaConsulta && r.activo === true)
+        .sort((a, b) => timestampMedidor(b) - timestampMedidor(a) ||
+            String(b._id ?? "").localeCompare(String(a._id ?? "")))[0];
+    return registro ? mapearRegistroCombustibles(registro) : null;
+};
+
+const extraerTotalesU400 = (respuesta, fechaConsulta) => {
+    if (!respuesta?.ok || !Array.isArray(respuesta.data)) {
+        throw new Error("La respuesta de Seguimiento U400 no es válida.");
+    }
+    const registroMes = respuesta.data.find(registro =>
+        registro.mes === fechaConsulta.slice(0, 7) && registro.exists === true
+    );
+    const dias = registroMes?.data?.dias;
+    const registroDia = Array.isArray(dias)
+        ? dias.find(dia => dia.fecha === fechaConsulta)
+        : null;
+    if (!registroDia?.totals || typeof registroDia.totals !== "object" ||
+        Array.isArray(registroDia.totals)) {
+        throw new Error(`No hay información U400 para ${fechaConsulta}.`);
+    }
+    return registroDia.totals;
+};
+
+// Consulta la meta una sola vez por día: primero jornada de 8 horas;
+// si no hay una meta registrada, intenta la jornada de 12 horas.
+const consultarMetaProduccion = async ({ apiUrl, fecha, signal }) => {
+    for (const { turno, horario } of TURNOS_META_PRODUCCION) {
+        if (signal.aborted) return null;
+
+        let response;
+        try {
+            response = await axios.get(apiUrl, {
+                params: { fecha, turno },
+                withCredentials: true,
+                signal,
+            });
+        } catch (error) {
+            if (signal.aborted) return null;
+            if (error?.response?.status === 404) continue;
+            // No confundir errores de autenticación/conexión con falta de datos.
+            throw error;
+        }
+
+        if (signal.aborted) return null;
+        if (response.status === 204) continue;
+        if (!Array.isArray(response.data)) {
+            throw new Error("La respuesta de Bitácora no es válida.");
+        }
+
+        const registro = response.data.find(item =>
+            item?.fecha === fecha &&
+            item?.turno === turno &&
+            Number.isFinite(item.metaProduccionDia) &&
+            item.metaProduccionDia >= 0
+        );
+
+        if (registro) {
+            return { programa: registro.metaProduccionDia, turno, horario };
+        }
+    }
+
+    return null;
+};
+
+const mapearU400 = (totales) => ({
+    extraneutro: leerNumero(totales?.prodTotal),
+    industrial: leerNumero(totales?.produccionIndustrial),
+    anhidroREN: leerNumero(totales?.renConsumo),
+    traslado801: leerNumero(totales?.ab801Total),
+    horasOperacion: leerNumero(totales?.horasProduccion),
+    horasProgramadas: leerNumero(totales?.horasProgramadas),
+    horasFDE: leerNumero(totales?.horasFDE),
+    volumenFDE: leerNumero(totales?.fdeTotal),
+    cumplimientoHorasPct: leerNumero(totales?.cumplimientoHorasPct),
+});
+
+// Conserva los decimales reales sin añadir ceros innecesarios.
+const nfFlexible = n => nf(n, Number.isInteger(n) ? 0 : 2);
 
 const nf = (n, dec = 0) => Number.isFinite(n)
     ? new Intl.NumberFormat("es-CO", {
@@ -119,7 +463,7 @@ function Panel({ titulo, icono: Icono, className = "", children }) {
     );
 }
 
-function Kpi({ titulo, valor, unidad, icono: Icono, tanque }) {
+function Kpi({ titulo, valor, unidad, icono: Icono, tanque, detalle }) {
     return (
         <Paper component="article" elevation={0} className={`idp-kpi ${tanque ? "idp-kpi-proceso" : ""}`}
             sx={{
@@ -163,7 +507,12 @@ function Kpi({ titulo, valor, unidad, icono: Icono, tanque }) {
                         "& span": {
                             fontSize: ".72em", fontWeight: "800", letterSpacing: "-.2px", whiteSpace: "nowrap",
                         },
-                    }}>{valor} <span>{unidad}</span></Box>
+                    }}>{valor} {valor !== "—" && <span>{unidad}</span>}</Box>
+                {detalle && <Box className="idp-kpi-detalle-horas"
+                    sx={{
+                        fontSize: "clamp(10px,.95cqw,14px)", fontWeight: "650",
+                        marginTop: "3px", lineHeight: "1.16", color: "var(--secundario)",
+                    }}>{detalle}</Box>}
                 {tanque && <Box className="idp-kpi-detalle"
                     sx={{
                         fontSize: "clamp(13px,1.38cqw,22px)", fontWeight: "850", marginTop: "2px", lineHeight: "1",
@@ -311,9 +660,16 @@ function Material({ nombre, tipo }) {
 
 function GraficoProduccion({ programado, producido, meta }) {
     const cumplimiento = porcentaje(producido, programado);
-    const cumple = cumplimiento != null && cumplimiento >= meta;
+    const evaluable = cumplimiento != null && Number.isFinite(meta);
+    const cumple = evaluable && cumplimiento >= meta;
     // Escala del ejemplo: 250.000 L. Crece automáticamente con otros datos.
-    const maximo = Math.max(250000, Math.ceil(Math.max(programado, producido) * 1.15 / 50000) * 50000);
+    const maximo = Math.max(
+        250000,
+        Math.ceil(Math.max(
+            leerNumero(programado) ?? 0,
+            leerNumero(producido) ?? 0
+        ) * 1.15 / 50000) * 50000
+    );
     const ticks = Array.from({ length: 6 }, (_, i) => maximo * (5 - i) / 5);
     const barras = [
         { nombre: "Programado", valor: programado, clase: "azul" },
@@ -369,13 +725,13 @@ function GraficoProduccion({ programado, producido, meta }) {
                                     "&.verde": {
                                         background: "linear-gradient(180deg,#b7fb24,#4cba12 46%,#167a12)",
                                     },
-                                }, { height: `${Math.max(0, Math.min(100, b.valor / maximo * 100))}%` }]}>
+                                }, { height: `${Math.max(0, Math.min(100, (leerNumero(b.valor) ?? 0) / maximo * 100))}%` }]}>
                                 <Box component="span" className="idp-barra-valor"
                                     sx={{
                                         position: "absolute", bottom: "100%", left: "50%", transform: "translateX(-50%)", color: "#141400",
                                         background: "#fff4a0", borderRadius: "3px", padding: "2px 3px", fontWeight: "850",
                                         fontSize: "clamp(9px,.92cqw,14px)", marginBottom: "2px", whiteSpace: "nowrap",
-                                    }}>{nf(b.valor)} L</Box>
+                                    }}>{Number.isFinite(b.valor) ? `${nfFlexible(b.valor)} L` : "—"}</Box>
                             </Box>
                         ))}
                     </Box>
@@ -386,7 +742,7 @@ function GraficoProduccion({ programado, producido, meta }) {
                         }}>{barras.map(b => <span key={b.nombre}>{b.nombre}</span>)}</Box>
                 </Box>
             </Box>
-            <Box className={`idp-cumplimiento ${cumple ? "" : "idp-alerta"}`}
+            <Box className={`idp-cumplimiento ${!evaluable ? "idp-pendiente" : cumple ? "" : "idp-alerta"}`}
                 sx={{
                     border: "1px solid var(--linea)", borderRadius: "10px", textAlign: "center", background: "var(--alterno)",
                     minWidth: "0", padding: "6px 3px", display: "flex", flexDirection: "column", alignItems: "center",
@@ -400,6 +756,12 @@ function GraficoProduccion({ programado, producido, meta }) {
                     "&.idp-alerta .idp-cumplimiento-valor": {
                         background: "#9b6210",
                     },
+                    "&.idp-pendiente svg": {
+                        color: "var(--secundario)",
+                    },
+                    "&.idp-pendiente .idp-cumplimiento-valor": {
+                        background: "#64748b",
+                    },
                 }}>
                 <Box className="idp-cumplimiento-label"
                     sx={{
@@ -411,20 +773,32 @@ function GraficoProduccion({ programado, producido, meta }) {
                         background: "var(--verde-fuerte)", width: "100%", borderRadius: "9px", color: "#fff",
                         fontSize: "clamp(15px,1.7cqw,28px)", fontWeight: "900", padding: "5px 1px", lineHeight: "1.08",
                         whiteSpace: "nowrap",
-                    }}>{fmtPct(cumplimiento, 0)}</Box>
+                    }}>{fmtPct(cumplimiento, 1)}</Box>
                 <Box className="idp-cumplimiento-meta"
                     sx={{
                         fontSize: "clamp(10px,1cqw,15px)", fontWeight: "800", lineHeight: "1.05",
-                    }}>Meta diaria<br />≥ {nf(meta)} %</Box>
+                    }}>Meta diaria<br />{Number.isFinite(meta) ? `≥ ${nf(meta)} %` : "Pendiente"}</Box>
             </Box>
         </Box>
     );
 }
 
-function MezclaCombustibles({ carbon, madera }) {
-    const total = carbon + madera;
-    const pc = porcentaje(carbon, total);
-    const pm = porcentaje(madera, total);
+function MezclaCombustibles({ resumen }) {
+    const { items, consumoTotal } = resumen;
+    const totalPct = sumarCompletos(items.map(item => item.porcentaje));
+    // Normalizar solo los ángulos de la dona (los datos mostrados son
+    // los de la API, o sus equivalentes calculados si fue necesario).
+    let acumulado = 0;
+    const sectores = Number.isFinite(totalPct) && totalPct > 0
+        ? items.filter(item => item.porcentaje > 0).map(item => {
+            const inicio = acumulado;
+            acumulado += item.porcentaje * 100 / totalPct;
+            return `${item.color} ${inicio}% ${acumulado}%`;
+        })
+        : [];
+    const fondoDona = sectores.length
+        ? `conic-gradient(${sectores.join(", ")})`
+        : "var(--linea)";
     return (
         <Box className="idp-mezcla-body"
             sx={{
@@ -437,7 +811,8 @@ function MezclaCombustibles({ carbon, madera }) {
                     minHeight: "130px", justifyContent: "center", gap: "28px",
                 },
             }}>
-            <Box className="idp-dona" role="img" aria-label={`Carbón ${fmtPct(pc)}, madera ${fmtPct(pm)}`}
+            <Box className="idp-dona" role="img"
+                aria-label={items.map(item => `${item.nombre} ${fmtPct(item.porcentaje, 2)}`).join(", ")}
                 sx={[{
                     flex: "0 1 clamp(90px,10.3cqw,166px)", aspectRatio: "1", borderRadius: "50%", padding: "10%",
                     display: "flex", alignItems: "center", justifyContent: "center", minWidth: "0",
@@ -447,7 +822,7 @@ function MezclaCombustibles({ carbon, madera }) {
                     "@container (max-width: 995px)": {
                         flex: "0 0 120px", padding: "16px",
                     },
-                }, { background: pc == null ? "var(--linea)" : `conic-gradient(#1585ff 0%,#071a60 ${pc}%,#269411 ${pc}%,#b9ff08 100%)` }]}>
+                }, { background: fondoDona }]}>
                 <Box className="idp-dona-centro"
                     sx={{
                         width: "100%", height: "100%", aspectRatio: "1", borderRadius: "50%", background: "var(--panel)",
@@ -458,18 +833,18 @@ function MezclaCombustibles({ carbon, madera }) {
                         sx={{
                             fontSize: "clamp(15px,1.78cqw,27px)", fontWeight: "900", whiteSpace: "nowrap", letterSpacing: "-.5px",
                             lineHeight: "1.1",
-                        }}>{fmtPct(pc)}</Box>
+                        }}>{Number.isFinite(consumoTotal) ? nf(consumoTotal, 2) : "—"}</Box>
                     <Box component="span" className="idp-dona-label"
                         sx={{
                             fontSize: "clamp(10.5px,1.1cqw,17px)", fontWeight: "850",
-                        }}>Carbón</Box>
+                        }}>t consumidas</Box>
                 </Box>
             </Box>
             <Box className="idp-leyenda"
                 sx={{
-                    display: "flex", flexDirection: "column", gap: "10px", flexShrink: "0",
+                    display: "flex", flexDirection: "column", gap: "7px", flexShrink: "0",
                 }}>
-                {[["Carbón", carbon, pc, "carbon"], ["Madera", madera, pm, "madera"]].map(([nombre, cantidad, pct, tipo]) => (
+                {items.map(({ nombre, consumoTon, porcentaje: pct, color }) => (
                     <Box className="idp-leyenda-item" key={nombre}
                         sx={{
                             display: "grid", gridTemplateColumns: "14px minmax(0,1fr)", gap: "5px", alignItems: "start",
@@ -477,17 +852,17 @@ function MezclaCombustibles({ carbon, madera }) {
                         <Box component="span" className="idp-leyenda-color"
                             sx={[{
                                 width: "12px", height: "12px", borderRadius: "3px", display: "block", marginTop: "3px",
-                            }, { background: tipo === "carbon" ? "linear-gradient(180deg,#0c85ff,#092872)" : "linear-gradient(180deg,#b8fb1c,#228b12)" }]} />
+                            }, { background: color }]} />
                         <div><Box className="idp-leyenda-nombre"
                             sx={{
                                 fontSize: "clamp(11px,1.15cqw,18px)", lineHeight: "1", fontWeight: "850",
                             }}>{nombre}</Box><Box className="idp-leyenda-pct"
                                 sx={{
                                     fontSize: "clamp(14px,1.34cqw,21px)", fontWeight: "900", lineHeight: "1.2",
-                                }}>{fmtPct(pct)}</Box><Box className="idp-leyenda-cantidad"
+                                }}>{fmtPct(pct, 2)}</Box><Box className="idp-leyenda-cantidad"
                                     sx={{
                                         fontSize: "clamp(10px,1.05cqw,17px)", fontWeight: "650", lineHeight: "1.1", whiteSpace: "nowrap",
-                                    }}>({nf(cantidad, 3)} t)</Box></div>
+                                    }}>({nf(consumoTon, 3)} t)</Box></div>
                     </Box>
                 ))}
             </Box>
@@ -604,9 +979,10 @@ function Encabezado({ fecha, oscuro, setOscuro, logoSrc, plantaSrc, mostrarDemo 
                     <Box component="span" className="idp-demo"
                         sx={{
                             color: "#e8f1ff", fontSize: "10px", whiteSpace: "nowrap", fontWeight: "600",
-                        }}>{mostrarDemo ? "Datos de prueba" : ""}</Box>
+                        }}>{mostrarDemo ? "Otras secciones de prueba" : "Integración parcial"}</Box>
                     <CalendarMonthOutlined />
                     <Box component="button" type="button" role="switch" aria-checked={oscuro} aria-label="Modo oscuro"
+                        data-no-export
                         title={oscuro ? "Cambiar a modo claro" : "Cambiar a modo oscuro"} className="idp-switch" onClick={() => setOscuro(!oscuro)}
                         sx={{
                             display: "inline-flex", alignItems: "center", gap: "3px", border: "0", color: "#fff", cursor: "pointer",
@@ -647,50 +1023,315 @@ function Encabezado({ fecha, oscuro, setOscuro, logoSrc, plantaSrc, mostrarDemo 
 
 // ───────────────────── MÓDULO PRINCIPAL ─────────────────────
 export default function InformeDiarioProduccion({
-    datos = DATOS_BASE,
+    datos: datosExternos = null,
     logoSrc = "/LogoCompany/logoambiocomsinfondo.png",
     plantaSrc = "", // opcional: ruta a una fotografía real de la planta
-    mostrarDemo = true,
+    mostrarDemo = false,
+    totalizadoresApiUrl = TOTALIZADORES_API_URL,
+    bitacoraApiUrl = BITACORA_API_URL,
+    medidoresAguaApiUrl = MEDIDORES_AGUA_API_URL,
+    combustiblesApiUrl = COMBUSTIBLES_API_URL,
+    // "consolidado": stock oficial de patio; "detalle": saldos por ítem.
+    fuenteStockCombustibles = "consolidado",
 }) {
     const [oscuro, setOscuro] = useState(false);
-    const totalProducido = datos.produccion.reduce((s, r) => s + r.litros, 0);
-    const totalInventario = datos.inventario.reduce((s, r) => s + r.litros, 0);
-    const { carbonTon, maderaTon, quimicosKg, aguaIndustrialL } = datos.insumos;
-    const aguaProceso = datos.aguaProcesoL ?? aguaIndustrialL;
-    const mezclaTotal = carbonTon + maderaTon;
+    const informeRef = useRef(null);
+    const [{ mesConsulta, fechaConsulta }, setPeriodo] = useState(obtenerFechasInforme);
+    const [consultaU400, setConsultaU400] = useState({
+        fecha: null, cargando: true, error: "", totals: null,
+    });
+    const [consultaMeta, setConsultaMeta] = useState({
+        fecha: null, cargando: true, error: "", resultado: null,
+    });
+    const [consultaAgua, setConsultaAgua] = useState({
+        fecha: null, cargando: true, error: "", resultado: null,
+    });
+    const { desde: desdeAgua, hasta: hastaAgua } = obtenerRangoMedidoresAgua(fechaConsulta);
+    const [consultaCombustibles, setConsultaCombustibles] = useState({
+        fecha: null, cargando: true, error: "", resultado: null,
+    });
+    const { desde: desdeCombustibles, hasta: hastaCombustibles } =
+        obtenerRangoCombustibles(fechaConsulta);
+
+    // Si el informe permanece abierto hasta el día siguiente, actualiza el
+    // corte sin que sea necesario recargar manualmente toda la aplicación.
+    useEffect(() => {
+        const actualizarPeriodo = () => {
+            const siguiente = obtenerFechasInforme();
+            setPeriodo(anterior =>
+                anterior.fechaConsulta === siguiente.fechaConsulta &&
+                    anterior.mesConsulta === siguiente.mesConsulta
+                    ? anterior : siguiente
+            );
+        };
+        const timer = setInterval(actualizarPeriodo, 60000);
+        window.addEventListener("focus", actualizarPeriodo);
+        return () => {
+            clearInterval(timer);
+            window.removeEventListener("focus", actualizarPeriodo);
+        };
+    }, []);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        setConsultaU400({ fecha: fechaConsulta, cargando: true, error: "", totals: null });
+
+        const consultarTotalizadores = async () => {
+            try {
+                const response = await axios.get(
+                    `${totalizadoresApiUrl.replace(/\/$/, "")}/${mesConsulta}`,
+                    { withCredentials: true, signal: controller.signal }
+                );
+                const totals = extraerTotalesU400(response.data, fechaConsulta);
+                if (controller.signal.aborted) return;
+
+                setConsultaU400({
+                    fecha: fechaConsulta, cargando: false, error: "", totals,
+                });
+            } catch (error) {
+                if (controller.signal.aborted) return;
+                console.error("Error consultando Seguimiento U400:", error);
+                setConsultaU400({
+                    fecha: fechaConsulta, cargando: false, totals: null,
+                    error: error?.response?.data?.message ||
+                        error?.message || "No se pudo consultar Seguimiento U400.",
+                });
+            }
+        };
+
+        consultarTotalizadores();
+        return () => controller.abort();
+    }, [mesConsulta, fechaConsulta, totalizadoresApiUrl]);
+
+    // Consulta independiente de Bitácora: un fallo no borra la producción U400.
+    useEffect(() => {
+        const controller = new AbortController();
+        setConsultaMeta({ fecha: fechaConsulta, cargando: true, error: "", resultado: null });
+
+        const cargarMetaProduccion = async () => {
+            try {
+                const resultado = await consultarMetaProduccion({
+                    apiUrl: bitacoraApiUrl,
+                    fecha: fechaConsulta,
+                    signal: controller.signal,
+                });
+                if (controller.signal.aborted) return;
+                setConsultaMeta({ fecha: fechaConsulta, cargando: false, error: "", resultado });
+            } catch (error) {
+                if (controller.signal.aborted) return;
+                console.error("Error consultando la meta diaria de Bitácora:", error);
+                setConsultaMeta({
+                    fecha: fechaConsulta, cargando: false, resultado: null,
+                    error: error?.response?.data?.message ||
+                        error?.message || "No se pudo consultar la meta diaria.",
+                });
+            }
+        };
+
+        cargarMetaProduccion();
+        return () => controller.abort();
+    }, [fechaConsulta, bitacoraApiUrl]);
+
+    // Consulta independiente: solo las dos fechas necesarias para el
+    // consumo diario. Los parámetros desde/hasta son dinámicos.
+    useEffect(() => {
+        const controller = new AbortController();
+        setConsultaAgua({ fecha: fechaConsulta, cargando: true, error: "", resultado: null });
+
+        const cargarMedidoresAgua = async () => {
+            try {
+                const response = await axios.get(medidoresAguaApiUrl, {
+                    params: { desde: desdeAgua, hasta: hastaAgua },
+                    withCredentials: true,
+                    signal: controller.signal,
+                });
+                const resultado = extraerResumenMedidoresAgua(response.data, desdeAgua, hastaAgua);
+                if (controller.signal.aborted) return;
+                setConsultaAgua({ fecha: fechaConsulta, cargando: false, error: "", resultado });
+            } catch (error) {
+                if (controller.signal.aborted) return;
+                console.error("Error consultando Medidores de Agua:", error);
+                setConsultaAgua({
+                    fecha: fechaConsulta, cargando: false, resultado: null,
+                    error: error?.response?.data?.message ||
+                        error?.message || "No se pudieron consultar los medidores de agua.",
+                });
+            }
+        };
+
+        cargarMedidoresAgua();
+        return () => controller.abort();
+    }, [fechaConsulta, desdeAgua, hastaAgua, medidoresAguaApiUrl]);
+
+    // Consulta independiente de combustibles, usando el mes de la fecha
+    // del informe como rango y filtrando exclusivamente el día objetivo.
+    useEffect(() => {
+        const controller = new AbortController();
+        setConsultaCombustibles({ fecha: fechaConsulta, cargando: true, error: "", resultado: null });
+
+        const cargarCombustibles = async () => {
+            try {
+                const response = await axios.get(combustiblesApiUrl, {
+                    params: { desde: desdeCombustibles, hasta: hastaCombustibles },
+                    withCredentials: true,
+                    signal: controller.signal,
+                });
+                const resultado = extraerResumenCombustibles(response.data, fechaConsulta);
+                if (controller.signal.aborted) return;
+                setConsultaCombustibles({ fecha: fechaConsulta, cargando: false, error: "", resultado });
+            } catch (error) {
+                if (controller.signal.aborted) return;
+                console.error("Error consultando Consumos de Combustibles:", error);
+                setConsultaCombustibles({
+                    fecha: fechaConsulta, cargando: false, resultado: null,
+                    error: error?.response?.data?.message ||
+                        error?.message || "No se pudieron consultar los combustibles.",
+                });
+            }
+        };
+
+        cargarCombustibles();
+        return () => controller.abort();
+    }, [fechaConsulta, desdeCombustibles, hastaCombustibles, combustiblesApiUrl]);
+
+    // Evita mostrar el resultado del día anterior mientras cambia la consulta.
+    const consultaActual = consultaU400.fecha === fechaConsulta;
+    const cargandoU400 = !consultaActual || consultaU400.cargando;
+    const errorU400 = consultaActual ? consultaU400.error : "";
+    const totalesU400 = consultaActual ? consultaU400.totals : null;
+    const u400 = mapearU400(totalesU400);
+
+    const metaActual = consultaMeta.fecha === fechaConsulta;
+    const cargandoMeta = !metaActual || consultaMeta.cargando;
+    const errorMeta = metaActual ? consultaMeta.error : "";
+    const resultadoMeta = metaActual ? consultaMeta.resultado : null;
+    const programaBitacora = leerNumero(resultadoMeta?.programa);
+
+    const aguaActual = consultaAgua.fecha === fechaConsulta;
+    const cargandoAgua = !aguaActual || consultaAgua.cargando;
+    const errorAgua = aguaActual ? consultaAgua.error : "";
+    const resultadoAgua = aguaActual ? consultaAgua.resultado : null;
+
+    const combustiblesActual = consultaCombustibles.fecha === fechaConsulta;
+    const cargandoCombustibles = !combustiblesActual || consultaCombustibles.cargando;
+    const errorCombustibles = combustiblesActual ? consultaCombustibles.error : "";
+    const resultadoCombustibles = combustiblesActual ? consultaCombustibles.resultado : null;
+    const resumenCombustibles = resultadoCombustibles ?? mapearRegistroCombustibles(null);
+    const porCombustible = Object.fromEntries(resumenCombustibles.items.map(item => [item.clave, item]));
+    const usarStockDetalle = fuenteStockCombustibles === "detalle";
+
+    // Las futuras fuentes pueden llegar mediante datos={...}, siempre
+    // identificadas con la misma fecha del informe. No se mezclan fechas.
+    const adicionales = datosExternos?.fecha === fechaConsulta ? datosExternos : {};
+    const base = mostrarDemo ? DATOS_BASE : DATOS_PENDIENTES;
+
+    const datos = {
+        ...base,
+        ...adicionales,
+        fecha: fechaConsulta,
+        // Programado = metaProduccionDia del primer turno de la fecha consultada.
+        // No se suma metaProduccionTurno ni se usan cifras de otro día.
+        programa: programaBitacora,
+        // Si no existe otro umbral configurado, el cumplimiento de la meta es 100 %.
+        metaCumplimiento: leerNumero(adicionales.metaCumplimiento) ??
+            (programaBitacora > 0 ? 100 : null),
+        // La clave técnica U400 es independiente del nombre visible de la tarjeta.
+        produccion: DATOS_BASE.produccion.map(producto => {
+            const adicional = adicionales.produccion?.find(p => p.nombre === producto.nombre);
+            return {
+                ...producto,
+                ...adicional,
+                claveU400: producto.claveU400,
+                litros: u400[producto.claveU400],
+                grado: ["anhidroREN", "traslado801"].includes(producto.claveU400)
+                    ? producto.grado
+                    : (adicional?.grado ?? producto.grado),
+            };
+        }),
+        horasOperacion: u400.horasOperacion,
+        // Estos datos vienen exclusivamente de la API de medidores.
+        agua: resultadoAgua?.filas ?? construirFilasAgua(null, null),
+        aguaProcesoL: resultadoAgua?.procesoGeneral?.consumoL ?? null,
+        insumos: {
+            ...base.insumos,
+            ...adicionales.insumos,
+            carbonTon: porCombustible.carbon.consumoTon,
+            maderaTon: porCombustible.madera.consumoTon,
+            bagazoTon: porCombustible.bagazo.consumoTon,
+        },
+        disponibilidad: resumenCombustibles.items.map(item => {
+            const adicional = adicionales.disponibilidad?.find(r => r.material === item.nombre);
+            return {
+                material: item.nombre,
+                calidad: adicional?.calidad ?? "—",
+                detalle: adicional?.detalle ?? "",
+                toneladas: usarStockDetalle ? item.stockDetalle : item.stockPatio,
+            };
+        }),
+        // Las paladas son estimaciones solo si existe una capacidad configurada
+        // para el día. No utilizar la capacidad ficticia de DATOS_BASE.
+        capacidadPaladaTon: numeroNoNegativo(adicionales.capacidadPaladaTon),
+        alcoholEnProceso: { ...base.alcoholEnProceso, ...adicionales.alcoholEnProceso },
+    };
+
+    // REN es consumo de alimentación, no producción terminada adicional.
+    // El subtotal U400 incluye solo extraneutro + industrial reportados.
+    // El traslado 801 A/B es un movimiento interno y no se suma a producción.
+    // Si falta alguno de los valores, el subtotal queda sin información.
+    const totalProducido = sumarCompletos([u400.extraneutro, u400.industrial]);
+    const totalInventario = sumarCompletos(datos.inventario.map(r => r.litros));
+    const totalStockPatio = sumarCompletos(datos.disponibilidad.map(r => r.toneladas));
+    const { carbonTon, maderaTon, bagazoTon, quimicosKg, aguaIndustrialL } = datos.insumos;
+    const aguaProceso = datos.aguaProcesoL;
+    // Los asociados de agua se calculan solo sobre Extraneutro.
+    // Nunca sobre el consumo REN, el Industrial ni los traslados.
+    const produccionExtraneutro = u400.extraneutro;
+    const asociadoAguaProceso = dividir(aguaProceso, produccionExtraneutro);
     const cumplimiento = porcentaje(totalProducido, datos.programa);
-    const carbonPct = porcentaje(carbonTon, mezclaTotal);
-    const maderaPct = porcentaje(maderaTon, mezclaTotal);
+    const carbonPct = porCombustible.carbon.porcentaje;
+    const maderaPct = porCombustible.madera.porcentaje;
+    const bagazoPct = porCombustible.bagazo.porcentaje;
+    // No calcular asociados con insumos o aguas de ejemplo.
+    const produccionParaAsociados = mostrarDemo ? null : totalProducido;
 
     const insumos = [
-        ["Carbón", "carbon", carbonTon, "t", carbonTon * 1000, "kg", 3],
-        ["Madera", "madera", maderaTon, "t", maderaTon * 1000, "kg", 3],
+        ["Carbón", "carbon", carbonTon, "t", Number.isFinite(carbonTon) ? carbonTon * 1000 : null, "kg", 3],
+        ["Madera", "madera", maderaTon, "t", Number.isFinite(maderaTon) ? maderaTon * 1000 : null, "kg", 3],
+        ["Bagazo", "bagazo", bagazoTon, "t", Number.isFinite(bagazoTon) ? bagazoTon * 1000 : null, "kg", 3],
         ["Químicos (Total)", "quimicos", quimicosKg, "kg", quimicosKg, "kg", 1],
         ["Agua Industrial", "agua", aguaIndustrialL, "L", aguaIndustrialL, "L", 0],
     ];
+
+    const detalleHoras = [
+        Number.isFinite(u400.horasProgramadas) ? `Plan: ${nfFlexible(u400.horasProgramadas)} h` : null,
+        Number.isFinite(u400.cumplimientoHorasPct) ? fmtPct(u400.cumplimientoHorasPct * 100, 1) : null,
+    ].filter(Boolean).join(" · ");
+
     const kpis = [
-        { titulo: "Producción del Día", valor: nf(totalProducido), unidad: "L", icono: FactoryOutlined },
+        { titulo: "Producción Reportada U400", valor: nfFlexible(totalProducido), unidad: "L", icono: FactoryOutlined },
         { titulo: "Inventario Total Alcoholes", valor: nf(totalInventario), unidad: "L", icono: StorageOutlined },
         { titulo: "Grado Promedio Extraneutro", valor: nf(datos.gradoExtraneutro, 2), unidad: "% v/v", icono: ScienceOutlined },
         { titulo: "Carbón Consumido", valor: nf(carbonTon, 3), unidad: "t", icono: LayersOutlined },
         { titulo: "Madera Consumida", valor: nf(maderaTon, 3), unidad: "t", icono: ForestOutlined },
+        { titulo: "Bagazo Consumido", valor: nf(bagazoTon, 3), unidad: "t", icono: GrassOutlined },
         { titulo: "Agua de Proceso Consumida", valor: nf(aguaProceso), unidad: "L", icono: WaterDropOutlined },
-        { titulo: "Horas de Operación", valor: nf(datos.horasOperacion), unidad: "h", icono: ScheduleOutlined },
+        { titulo: "Horas de Operación", valor: nfFlexible(datos.horasOperacion), unidad: "h", detalle: detalleHoras, icono: ScheduleOutlined },
         { titulo: "Alcohol en Proceso", valor: nf(datos.alcoholEnProceso.litros), unidad: "L", tanque: datos.alcoholEnProceso.tanque, icono: SettingsOutlined },
     ];
 
-    const novedades = (datos.novedades || []).map(n => {
+    const novedades = (datos.novedades || []).filter(n => typeof n === "string").map(n => {
         let texto = n;
         if (texto.includes("{cumplimiento}") && (cumplimiento == null || cumplimiento < 100)) {
             texto = "Cumplimiento de producción respecto al programa: {cumplimiento}.";
         }
         return texto.replaceAll("{cumplimiento}", fmtPct(cumplimiento, 0))
             .replaceAll("{carbon}", fmtPct(carbonPct))
-            .replaceAll("{madera}", fmtPct(maderaPct));
+            .replaceAll("{madera}", fmtPct(maderaPct))
+            .replaceAll("{bagazo}", fmtPct(bagazoPct));
     });
 
     return (
-        <Box component="main" className={`idp-dashboard ${oscuro ? "idp-dark" : ""}`}
+        <Box component="main" ref={informeRef} className={`idp-dashboard ${oscuro ? "idp-dark" : ""}`}
             sx={{
                 "--fondo": "#fff", "--panel": "#fff", "--texto": "#10131b", "--secundario": "#41516a", "--navy": "#081c60",
                 "--borde": "#243b83", "--linea": "#b4bed0", "--alterno": "#f4f6f9",
@@ -721,6 +1362,15 @@ export default function InformeDiarioProduccion({
                     "--azul-suave": "#263d59",
                 },
             }}>
+            <ExportarInformeProduccionPNG
+                informeRef={informeRef}
+                fecha={datos.fecha}
+                disabled={cargandoU400 || cargandoMeta || cargandoAgua || cargandoCombustibles}
+                oscuro={oscuro}
+                anchoBase={2400}
+                anchoMaximo={3600}
+                relacionObjetivo={16 / 9}
+            />
             <Encabezado {...{ fecha: datos.fecha, oscuro, setOscuro, logoSrc, plantaSrc, mostrarDemo }} />
 
             <Box
@@ -739,12 +1389,12 @@ export default function InformeDiarioProduccion({
                     },
                 }}
             >
-                {/* Ocho indicadores laterales de la imagen original */}
+                {/* Indicadores laterales, incluido el consumo de bagazo */}
                 <Box component="aside" className="idp-kpis" aria-label="Indicadores principales"
                     sx={{
-                        display: "grid", gridTemplateRows: "repeat(8,minmax(0,1fr))", gap: "7px", minWidth: "0",
+                        display: "grid", gridTemplateRows: `repeat(${kpis.length},minmax(0,1fr))`, gap: "7px", minWidth: "0",
                         "@container (max-width: 995px)": {
-                            gridTemplateColumns: "repeat(4,minmax(0,1fr))", gridTemplateRows: "auto",
+                            gridTemplateColumns: "repeat(3,minmax(0,1fr))", gridTemplateRows: "auto",
                         },
                         "@container (max-width: 610px)": {
                             gridTemplateColumns: "repeat(2,minmax(0,1fr))",
@@ -831,10 +1481,27 @@ export default function InformeDiarioProduccion({
                                             "& small": {
                                                 fontSize: ".67em", fontWeight: "850",
                                             },
-                                        }}>{nf(p.litros)} <small>L</small></Box>
+                                        }}>{nfFlexible(p.litros)} {Number.isFinite(p.litros) && <small>L</small>}</Box>
                                 </Box>)}
                             </Box>
-                            <BandaTotal titulo="Producción Total del Día" valor={`${nf(totalProducido)} L`} />
+                            <BandaTotal titulo="Producción Reportada U400" valor={Number.isFinite(totalProducido) ? `${nfFlexible(totalProducido)} L` : "—"} />
+                            <Box role="status" aria-live="polite"
+                                sx={{
+                                    fontSize: "clamp(10px,.83cqw,13px)", textAlign: "center",
+                                    fontWeight: 650, lineHeight: 1.2,
+                                    color: errorU400 ? (oscuro ? "#ffb67a" : "#b45309") : "var(--secundario)",
+                                    padding: "2px 4px", overflowWrap: "anywhere",
+                                }}>
+                                {cargandoU400
+                                    ? "Consultando Seguimiento U400…"
+                                    : errorU400
+                                        ? errorU400
+                                        : `Fuente: Seguimiento U400 · ${fechaConsulta}`}
+                                {!cargandoU400 && !errorU400 && Number.isFinite(u400.horasFDE) &&
+                                    ` · FDE: ${nfFlexible(u400.horasFDE)} h`}
+                                {!cargandoU400 && !errorU400 && Number.isFinite(u400.volumenFDE) &&
+                                    ` / ${nfFlexible(u400.volumenFDE)} L`}
+                            </Box>
                         </Panel>
                         <Panel titulo="Inventario de Alcoholes (Fin de Día)" icono={StorageOutlined}>
                             <Tabla className="idp-inventario"
@@ -861,11 +1528,25 @@ export default function InformeDiarioProduccion({
                         }}>
                         <Panel titulo="Producción vs. Programa" icono={BarChartOutlined}>
                             <GraficoProduccion programado={datos.programa} producido={totalProducido} meta={datos.metaCumplimiento} />
+                            <Box role="status" aria-live="polite"
+                                sx={{
+                                    fontSize: "clamp(10px,.83cqw,13px)", textAlign: "center",
+                                    fontWeight: 650, lineHeight: 1.2, overflowWrap: "anywhere",
+                                    color: errorMeta ? (oscuro ? "#ffb67a" : "#b45309") : "var(--secundario)",
+                                }}>
+                                {cargandoMeta
+                                    ? "Consultando meta de Bitácora…"
+                                    : errorMeta
+                                        ? errorMeta
+                                        : resultadoMeta
+                                            ? `Meta: Bitácora · ${resultadoMeta.horario}`
+                                            : "Sin meta de producción registrada en Bitácora."}
+                            </Box>
                         </Panel>
                         <Panel titulo="Consumo de Insumos y Asociados" icono={SettingsOutlined}>
                             <Tabla columnas={[col("Insumo"), num("Consumo"), centro("Unidad"), centro("Asociado por Litro Producido")]}
                                 filas={insumos.map(([nombre, tipo, consumo, unidad, equivalente, unidadRatio, dec]) => {
-                                    const ratio = dividir(equivalente, totalProducido);
+                                    const ratio = dividir(equivalente, produccionParaAsociados);
                                     return [
                                         <Material nombre={nombre} tipo={tipo} />,
                                         nf(consumo, dec),
@@ -886,7 +1567,21 @@ export default function InformeDiarioProduccion({
                                 })} />
                         </Panel>
                         <Panel titulo="Mezcla de Combustibles" icono={LocalFireDepartmentOutlined} className="idp-panel-mezcla">
-                            <MezclaCombustibles carbon={carbonTon} madera={maderaTon} />
+                            <MezclaCombustibles resumen={resumenCombustibles} />
+                            <Box role="status" aria-live="polite"
+                                sx={{
+                                    fontSize: "10px", lineHeight: "1.15", textAlign: "center",
+                                    color: errorCombustibles ? (oscuro ? "#ffb67a" : "#b45309") : "var(--secundario)",
+                                    overflowWrap: "anywhere",
+                                }}>
+                                {cargandoCombustibles
+                                    ? "Consultando combustibles…"
+                                    : errorCombustibles
+                                        ? errorCombustibles
+                                        : resultadoCombustibles
+                                            ? `Consumos de combustibles · ${fechaConsulta}${resumenCombustibles.mezclaCalculada ? " · Mezcla calculada por consumo" : ""}`
+                                            : "Sin registro activo para el día."}
+                            </Box>
                         </Panel>
                     </Box>
 
@@ -905,25 +1600,45 @@ export default function InformeDiarioProduccion({
                             <Tabla className="idp-tabla-agua"
                                 columnas={[col("Tipo de Agua"), num("Lectura Inicio (L)"), num("Lectura Fin (L)"), num("Consumo (L)"), num("L agua / L OH")]}
                                 filas={datos.agua.map(r => {
-                                    const consumo = r.fin - r.inicio;
-                                    const ratio = consumo >= 0 ? dividir(consumo, totalProducido) : null;
+                                    const consumo = r.consumoL;
+                                    const ratio = dividir(consumo, produccionExtraneutro);
                                     return [
                                         <Material nombre={r.nombre} tipo="agua" />,
-                                        nf(r.inicio), nf(r.fin), consumo >= 0 ? nf(consumo) : "Revisar",
+                                        nfFlexible(r.inicio), nfFlexible(r.fin),
+                                        r.requiereRevision ? "Revisar" : nfFlexible(consumo),
                                         ratio == null ? "—" : nf(ratio, 4),
                                     ];
                                 })} />
-                            <BandaTotal titulo="Total Consumo Agua de Proceso" valor={`${nf(aguaProceso)} L`} />
-                            <Box className="idp-nota-agua"
+                            <BandaTotal titulo="Total Consumo Agua de Proceso"
+                                valor={resultadoAgua?.procesoGeneral?.requiereRevision
+                                    ? "Revisar"
+                                    : Number.isFinite(aguaProceso) ? `${nfFlexible(aguaProceso)} L` : "—"} />
+                            <Box className="idp-nota-agua" role="status" aria-live="polite"
                                 sx={{
-                                    fontSize: "10px", lineHeight: "1.1", color: "var(--secundario)", padding: "0 3px",
-                                }}>Total reportado independiente: los contadores pueden medir circuitos relacionados.</Box>
+                                    fontSize: "10px", lineHeight: "1.2", padding: "0 3px",
+                                    color: errorAgua ? (oscuro ? "#ffb67a" : "#b45309") : "var(--secundario)",
+                                }}>
+                                {cargandoAgua
+                                    ? "Consultando medidores de agua…"
+                                    : errorAgua
+                                        ? errorAgua
+                                        : resultadoAgua?.faltantes?.length
+                                            ? `Faltan lecturas a las 08:00: ${resultadoAgua.faltantes.join(", ")}.`
+                                            : `Corte: ${desdeAgua} 08:00 a ${hastaAgua} 08:00 · Total: medidor Proceso general.`}
+                                {!cargandoAgua && !errorAgua && !resultadoAgua?.faltantes?.length &&
+                                    ` · Base: ${nfFlexible(produccionExtraneutro)} L extraneutro.`}
+                                {!cargandoAgua && !errorAgua && Number.isFinite(asociadoAguaProceso) &&
+                                    ` · Proceso: ${nf(asociadoAguaProceso, 4)} L agua/L OH.`}
+                            </Box>
                         </Panel>
                         <Panel titulo="Disponibilidad de Carbón, Madera y Bagazo" icono={ShoppingCartOutlined}>
                             <Tabla className="idp-tabla-stock"
                                 columnas={[col("Material"), col("Tipo / Calidad"), centro("Disponibilidad en Patio"), centro("Paladas Estimadas*")]}
+                                footer={["Total patio", "", Number.isFinite(totalStockPatio) ? `${nf(totalStockPatio, 3)} t` : "—", ""]}
                                 filas={datos.disponibilidad.map(r => {
-                                    const paladas = dividir(r.toneladas, datos.capacidadPaladaTon);
+                                    const paladas = r.toneladas >= 0
+                                        ? dividir(r.toneladas, datos.capacidadPaladaTon)
+                                        : null;
                                     const tipo = r.material === "Carbón" ? "carbon" : r.material === "Madera" ? "madera" : "bagazo";
                                     return [
                                         <Box component="span" className="idp-material-nombre"
@@ -944,7 +1659,7 @@ export default function InformeDiarioProduccion({
                                             sx={{
                                                 background: "var(--lima-suave)", color: "var(--verde-texto)", borderRadius: "7px", textAlign: "center",
                                                 padding: "5px 4px", fontSize: "clamp(14px,1.53cqw,24px)", fontWeight: "900", whiteSpace: "nowrap",
-                                            }}>{nf(r.toneladas, 2)} t</Box>,
+                                            }}>{Number.isFinite(r.toneladas) ? `${nf(r.toneladas, 3)} t` : "—"}</Box>,
                                         <Box className="idp-paladas"
                                             sx={{
                                                 display: "flex", alignItems: "center", justifyContent: "center", gap: "3px",
@@ -955,11 +1670,29 @@ export default function InformeDiarioProduccion({
                                             }}><AgricultureOutlined />{paladas == null ? "—" : `≈ ${nf(Math.round(paladas))} paladas`}</Box>,
                                     ];
                                 })} />
+                            {resultadoCombustibles && <Box className="idp-nota-stock"
+                                sx={{ fontSize: "10px", color: "var(--secundario)", lineHeight: "1.15" }}>
+                                {usarStockDetalle
+                                    ? "Patio: suma de saldos finales por ítem (sin tolvas)."
+                                    : "Patio: consolidado reportado (sin tolvas)."}
+                            </Box>}
+                            {resumenCombustibles.diferenciasStock.length > 0 &&
+                                <Box role="status" aria-live="polite"
+                                    sx={{
+                                        fontSize: "10px", fontWeight: 650, lineHeight: "1.2",
+                                        color: oscuro ? "#ffb67a" : "#b45309",
+                                    }}>
+                                    {resumenCombustibles.diferenciasStock.map(item =>
+                                        `Revisar ${item.nombre}: consolidado ${nf(item.stockPatio, 3)} t vs. detalle ${nf(item.stockDetalle, 3)} t.`
+                                    ).join(" ")}
+                                </Box>}
                             <Box className="idp-nota"
                                 sx={{
                                     padding: "4px 6px", fontSize: "clamp(10px,.8cqw,12.5px)", background: "var(--azul-suave)",
                                     borderRadius: "6px", color: "var(--texto)", lineHeight: "1.15", textAlign: "center",
-                                }}>* Paladas estimadas con capacidad de {nf(datos.capacidadPaladaTon, 2)} t ({nf(datos.capacidadPaladaTon * 1000)} kg) por pala cargadora.</Box>
+                                }}>{Number.isFinite(datos.capacidadPaladaTon) && datos.capacidadPaladaTon > 0
+                                    ? `* Paladas estimadas con capacidad de ${nf(datos.capacidadPaladaTon, 2)} t (${nf(datos.capacidadPaladaTon * 1000)} kg) por pala cargadora.`
+                                    : "Capacidad de pala cargadora pendiente de configurar."}</Box>
                         </Panel>
                     </Box>
 
@@ -1006,14 +1739,15 @@ export default function InformeDiarioProduccion({
                                 : <Box component="li" className="idp-novedad"
                                     sx={{
                                         display: "flex", gap: "7px", alignItems: "flex-start", fontSize: "clamp(12px,1.13cqw,17px)",
-                                        fontWeight: "650", lineHeight: "1.15",
+                                        fontWeight: "650",
+                                        lineHeight: "1.15",
                                         "& svg": {
                                             color: "#20ab26", fontSize: "19px", flexShrink: "0",
                                         },
                                         ".idp-dark & svg": {
                                             color: "#8ade8b",
                                         },
-                                    }}>Sin novedades registradas.</Box>}
+                                    }}>{Array.isArray(adicionales.novedades) ? "Sin novedades registradas." : "Novedades pendientes de consulta."}</Box>}
                         </Box>
                     </Box>
 

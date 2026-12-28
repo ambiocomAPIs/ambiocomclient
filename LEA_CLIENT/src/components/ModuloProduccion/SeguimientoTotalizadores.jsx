@@ -59,13 +59,33 @@ const TURNOS = ["Turno 1", "Turno 2", "Turno 3", "Turno 4", "Turno 5"];
 const visualColumns = [
   { key: "fecha", label: "Fecha", editable: true, type: "date", w: 132 },
   { key: "turno", label: "Turno", editable: true, selectTurno: true, w: 105 },
-  { key: "renInicio", label: "Inicio Turno", editable: true, w: 118 },
-  { key: "renFinal", label: "Final turno", editable: true, w: 118 },
-  { key: "renConsumo", label: "Consumo", formula: true, w: 110 },
 
-  { key: "prodInicio", label: "Inicio Turno", editable: true, w: 118 },
-  { key: "prodFinal", label: "Final turno", editable: true, w: 118 },
-  { key: "prodTotal", label: "Producido", formula: true, w: 110 },
+  { key: "renInicio", label: "Inicio Turno (L)", editable: true, w: 118 },
+  { key: "renFinal", label: "Final turno (L)", editable: true, w: 118 },
+
+  { key: "renMasicoInicio", label: "Inicio másico (kg)", editable: true, w: 118 },
+  { key: "renMasicoFinal", label: "Final másico (kg)", editable: true, w: 118 },
+
+  { key: "renTemperatura", label: "Temperatura (°C)", editable: true, w: 125 },
+
+  { key: "renConsumo", label: "Consumo (L)", formula: true, w: 110 },
+  { key: "renMasicoConsumo", label: "Consumo (kg)", formula: true, w: 110 },
+
+  { key: "renVolumenCorregido", label: "Corregido 20 °C (L)", formula: true, w: 155, },
+
+  { key: "prodInicio", label: "Inicio Turno (L)", editable: true, w: 118 },
+  { key: "prodFinal", label: "Final turno (L)", editable: true, w: 118 },
+
+  { key: "prodMasicoInicio", label: "Inicio másico (kg)", editable: true, w: 118 },
+  { key: "prodMasicoFinal", label: "Final másico (kg)", editable: true, w: 118 },
+
+  { key: "prodTemperatura", label: "Temperatura (°C)", editable: true, w: 125 },
+
+  { key: "prodTotal", label: "Producido (L)", formula: true, w: 110 },
+  { key: "prodMasicoTotal", label: "Producido (kg)", formula: true, w: 110 },
+
+  { key: "prodVolumenCorregido", label: "Corregido 20 °C (L)", formula: true, w: 155, },
+
   { key: "produccionIndustrial", label: "Industrial (L)", editable: true, type: "number", w: 200, },
 
   { key: "fdeInicio", label: "Inicio FDE", editable: true, w: 118 },
@@ -127,8 +147,8 @@ const visualColumns = [
 ];
 
 const groupHeaders = [
-  { label: "Flujómetro Totalizador REN", span: 5, className: "gBlue" },
-  { label: "Flujómetro Totalizador Producción", span: 3, className: "gGreen" },
+  { label: "Flujómetro Totalizador REN", span: 10, className: "gBlue" },
+  { label: "Flujómetro Totalizador Producción", span: 8, className: "gGreen" },
   { label: "Producción de industrial", span: 1, className: "gGreen" },
   { label: "Flujómetro FDE", span: 4, className: "gFde" },
   { label: "Control de horas de producción", span: 3, className: "gGreen" },
@@ -260,14 +280,49 @@ const leerProduccionIndustrial = (valor) => {
     : null;
 };
 
+const esCampoTemperatura = (key) =>
+  key === "renTemperatura" ||
+  key === "prodTemperatura";
+
+const leerTemperatura = (value) => {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+
+  if (typeof value !== "string") return null;
+
+  const texto = value.trim();
+
+  if (!/^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(texto)) {
+    return null;
+  }
+
+  const temperatura = Number(texto.replace(",", "."));
+
+  return Number.isFinite(temperatura)
+    ? temperatura
+    : null;
+};
+
 const blankRow = (id, fecha = "") => ({
   id,
   fecha,
   turno: "",
   renInicio: "",
   renFinal: "",
+
+  renMasicoInicio: "",
+  renMasicoFinal: "",
+
+  renTemperatura: "",
+
   prodInicio: "",
   prodFinal: "",
+
+  prodMasicoInicio: "",
+  prodMasicoFinal: "",
+  prodTemperatura: "",
+
   produccionIndustrial: "",
   fdeInicio: "",
   fdeFinal: "",
@@ -428,8 +483,14 @@ const ROW_SAVE_KEYS = [
   "turno",
   "renInicio",
   "renFinal",
+  "renMasicoInicio",
+  "renMasicoFinal",
+  "renTemperatura",
+  "prodTemperatura",
   "prodInicio",
   "prodFinal",
+  "prodMasicoInicio",
+  "prodMasicoFinal",
   "produccionIndustrial",
   "fdeInicio",
   "fdeFinal",
@@ -454,9 +515,16 @@ const ROW_SAVE_KEYS = [
 
 const normalizeRowForSave = (row = {}) =>
   ROW_SAVE_KEYS.reduce((acc, key) => {
+
+    if (esCampoTemperatura(key)) {
+      acc[key] = leerTemperatura(row?.[key]);
+      return acc;
+    }
+
     acc[key] = key === "produccionIndustrial"
       ? leerProduccionIndustrial(row?.[key])
       : row?.[key] ?? "";
+
     return acc;
   }, {});
 
@@ -837,6 +905,11 @@ export default function SeguimientoTotalizadoresU400({
   ]);
 
   const leerCampo = (key, value) => {
+
+    if (esCampoTemperatura(key)) {
+      return leerTemperatura(value);
+    }
+
     if (!levelKeys.has(key)) return n(value);
 
     const texto = String(value ?? "").trim();
@@ -1129,6 +1202,22 @@ export default function SeguimientoTotalizadoresU400({
     return roundCalc(end - start);
   };
 
+  const corregirVolumen = (volumen, temperatura) => {
+    if (
+      !Number.isFinite(volumen) ||
+      !Number.isFinite(temperatura)
+    ) {
+      return "";
+    }
+
+    const factorCorreccion =
+      1 - ((temperatura - 20) * 0.00108);
+
+    if (factorCorreccion <= 0) return "";
+
+    return roundCalc(volumen * factorCorreccion, 6);
+  };
+
   const calc = (row, key, modalidadTurno) => {
 
     if (key === "produccionIndustrial") {
@@ -1165,6 +1254,36 @@ export default function SeguimientoTotalizadoresU400({
     // if (key === "prodTotal") return diff(row, "prodInicio", "prodFinal");
     if (key === "fdeTotal") return diff(row, "fdeInicio", "fdeFinal");
     if (key === "prodTotal") { return diff(row, "prodInicio", "prodFinal"); }
+
+    if (key === "renMasicoConsumo") {
+      return diff(
+        row,
+        "renMasicoInicio",
+        "renMasicoFinal"
+      );
+    }
+
+    if (key === "prodMasicoTotal") {
+      return diff(
+        row,
+        "prodMasicoInicio",
+        "prodMasicoFinal"
+      );
+    }
+
+    if (key === "renVolumenCorregido") {
+      return corregirVolumen(
+        calc(row, "renConsumo", modalidadTurno),
+        leerTemperatura(row?.renTemperatura)
+      );
+    }
+
+    if (key === "prodVolumenCorregido") {
+      return corregirVolumen(
+        calc(row, "prodTotal", modalidadTurno),
+        leerTemperatura(row?.prodTemperatura)
+      );
+    }
 
     if (key === "tk402Total") {
       const a = diff(row, "tk402AInicio", "tk402AFinal");
@@ -1353,6 +1472,8 @@ export default function SeguimientoTotalizadoresU400({
       const autoMap = {
         renFinal: "renInicio",
         prodFinal: "prodInicio",
+        renMasicoFinal: "renMasicoInicio",
+        prodMasicoFinal: "prodMasicoInicio",
         // fdeFinal: "fdeInicio",
         tk402AFinal: "tk402AInicio",
         tk402BFinal: "tk402BInicio",
@@ -1407,7 +1528,19 @@ export default function SeguimientoTotalizadoresU400({
     });
   };
 
-  const baseFormulaKeys = ["renConsumo", "prodTotal", "fdeTotal", "produccionIndustrial", "tk402Total", "renNivelTotal", "ab801Total"];
+  const baseFormulaKeys = [
+    "renConsumo",
+    "prodTotal",
+    "renMasicoConsumo",
+    "prodMasicoTotal",
+    "renVolumenCorregido",
+    "prodVolumenCorregido",
+    "fdeTotal",
+    "produccionIndustrial",
+    "tk402Total",
+    "renNivelTotal",
+    "ab801Total",
+  ];
 
   const addErrorMetrics = (base) => {
     const hasProdTk402 =
@@ -1515,6 +1648,10 @@ export default function SeguimientoTotalizadoresU400({
     const sums = {
       renConsumo: 0,
       prodTotal: 0,
+      renMasicoConsumo: 0,
+      prodMasicoTotal: 0,
+      renVolumenCorregido: 0,
+      prodVolumenCorregido: 0,
       produccionIndustrial: 0,
       fdeTotal: 0,
       tk402Total: 0,
@@ -1525,6 +1662,10 @@ export default function SeguimientoTotalizadoresU400({
     const validCounts = {
       renConsumo: 0,
       prodTotal: 0,
+      renMasicoConsumo: 0,
+      prodMasicoTotal: 0,
+      renVolumenCorregido: 0,
+      prodVolumenCorregido: 0,
       produccionIndustrial: 0,
       fdeTotal: 0,
       tk402Total: 0,
@@ -1547,6 +1688,20 @@ export default function SeguimientoTotalizadoresU400({
       acc[key] = validCounts[key] > 0 ? roundCalc(sums[key]) : "";
       return acc;
     }, {});
+
+    if (
+      validCounts.renVolumenCorregido !==
+      validCounts.renConsumo
+    ) {
+      base.renVolumenCorregido = "";
+    }
+
+    if (
+      validCounts.prodVolumenCorregido !==
+      validCounts.prodTotal
+    ) {
+      base.prodVolumenCorregido = "";
+    }
 
     const cantidadTurnos = modalidadTurno === "12H" ? 2 : 3;
 
@@ -1610,6 +1765,10 @@ export default function SeguimientoTotalizadoresU400({
     const sums = {
       renConsumo: 0,
       prodTotal: 0,
+      renMasicoConsumo: 0,
+      prodMasicoTotal: 0,
+      renVolumenCorregido: 0,
+      prodVolumenCorregido: 0,
       produccionIndustrial: 0,
       fdeTotal: 0,
       tk402Total: 0,
@@ -1620,6 +1779,10 @@ export default function SeguimientoTotalizadoresU400({
     const validCounts = {
       renConsumo: 0,
       prodTotal: 0,
+      renMasicoConsumo: 0,
+      prodMasicoTotal: 0,
+      renVolumenCorregido: 0,
+      prodVolumenCorregido: 0,
       produccionIndustrial: 0,
       fdeTotal: 0,
       tk402Total: 0,
@@ -1642,6 +1805,20 @@ export default function SeguimientoTotalizadoresU400({
       acc[key] = validCounts[key] > 0 ? roundCalc(sums[key]) : "";
       return acc;
     }, {});
+
+    if (
+      validCounts.renVolumenCorregido !==
+      validCounts.renConsumo
+    ) {
+      base.renVolumenCorregido = "";
+    }
+
+    if (
+      validCounts.prodVolumenCorregido !==
+      validCounts.prodTotal
+    ) {
+      base.prodVolumenCorregido = "";
+    }
 
     const dias = dailyTotals.filter(
       (d) => hasCalculatedValue(d.horasProduccion)
@@ -1686,6 +1863,8 @@ export default function SeguimientoTotalizadoresU400({
     return {
       ...row,
       ...formulas,
+      renTemperatura: leerTemperatura(row?.renTemperatura),
+      prodTemperatura: leerTemperatura(row?.prodTemperatura),
       produccionIndustrial: leerProduccionIndustrial(row.produccionIndustrial),
       horasProgramadas:
         modalidadTurno === "12H" && posicionTurnoDia === 3
@@ -1847,9 +2026,23 @@ export default function SeguimientoTotalizadoresU400({
       renFinal: "REN - Final",
       renConsumo: "REN - Consumo",
 
+      renMasicoInicio: "REN másico - Inicio (kg)",
+      renMasicoFinal: "REN másico - Final (kg)",
+      renMasicoConsumo: "REN másico - Consumo (kg)",
+      renVolumenCorregido: "REN - Corregido 20 °C (L)",
+
       prodInicio: "Producción - Inicio",
       prodFinal: "Producción - Final",
       prodTotal: "Producción - Total",
+
+      prodMasicoInicio: "Producción másica - Inicio (kg)",
+      prodMasicoFinal: "Producción másica - Final (kg)",
+      prodMasicoTotal: "Producción másica - Total (kg)",
+      prodVolumenCorregido: "Producción - Corregido 20 °C (L)",
+
+      renTemperatura: "REN - Temperatura (°C)",
+      prodTemperatura: "Producción - Temperatura (°C)",
+
       produccionIndustrial: "Producción de industrial (L)",
 
       fdeInicio: "FDE - Inicio",
@@ -2404,6 +2597,14 @@ export default function SeguimientoTotalizadoresU400({
           const value = col.type === "date" ? normalizeDate(cell) : col.selectTurno ? normalizeTurnoValue(cell) : cell;
 
           if (
+            esCampoTemperatura(col.key) &&
+            value.trim() !== "" &&
+            leerTemperatura(value) === null
+          ) {
+            return;
+          }
+
+          if (
             col.key === "produccionIndustrial" &&
             value.trim() !== "" &&
             leerProduccionIndustrial(value) === null
@@ -2637,7 +2838,18 @@ export default function SeguimientoTotalizadoresU400({
         inputMode={col.type === "date" ? undefined : "decimal"}
         min={col.type === "date" ? windowRange.from : undefined}
         max={col.type === "date" ? windowRange.to : undefined}
-        onChange={(e) => setCell(rowIndex, col.key, e.target.value)}
+        onChange={(e) => {
+          const value = e.target.value;
+
+          if (
+            esCampoTemperatura(col.key) &&
+            !/^[+-]?\d*(?:[.,]\d*)?$/.test(value)
+          ) {
+            return;
+          }
+
+          setCell(rowIndex, col.key, value);
+        }}
         onPaste={(e) => pasteFromExcel(e, rowIndex, colIndex)}
         onBlur={flushPendingSave}
         onFocus={(e) => e.currentTarget.select()}
