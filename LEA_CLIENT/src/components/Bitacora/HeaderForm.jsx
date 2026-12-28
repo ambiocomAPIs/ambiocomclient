@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 import axios from "axios";
 
@@ -23,6 +23,39 @@ import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFns";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 
+const turnos = [
+  {
+    value: "TurnoMañana(6:00-14:00)",
+    label: "Turno Mañana (6:00 - 14:00)",
+    priority: 1,
+  },
+  {
+    value: "TurnoTarde(14:00-22:00)",
+    label: "Turno Tarde (14:00 - 22:00)",
+    priority: 2,
+  },
+  {
+    value: "TurnoNoche(22:00-06:00)",
+    label: "Turno Noche (22:00 - 06:00)",
+    priority: 3,
+  },
+  {
+    value: "TurnoAdministrativo(07:30-17:30)",
+    label: "Turno Administrativo (07:30 - 17:30)",
+    priority: 4,
+  },
+  {
+    value: "Turno12Horas(06:00-18:00)",
+    label: "Turno 12Horas (06:00 - 18:00)",
+    priority: 5,
+  },
+  {
+    value: "Turno12Horas(18:00-06:00)",
+    label: "Turno 12Horas (18:00 - 06:00)",
+    priority: 6,
+  },
+];
+
 function HeaderForm({
   data,
   onChange,
@@ -32,13 +65,48 @@ function HeaderForm({
   const [snackbarOpen, setSnackbarOpen] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState("");
   const [snackbarSeverity, setSnackbarSeverity] = useState("success");
-  const [isLoading, setIsLoading] = useState(false);
-  const [existingRecord, setExistingRecord] = useState(false);
   const [trabajadores, setTrabajadores] = useState([]);
   const [isFechaSelected, setIsFechaSelected] = useState(false);
 
-  const [metaProduccionDia, setMetaProduccionDia] = useState("");
-  const [produccionesDia, setProduccionesDia] = useState({});
+  // Datos de producción consultados en MongoDB, aislados por fecha y turno.
+  // El estado de React solo sirve para editar antes de pulsar Guardar.
+  const [consulta, setConsulta] = useState({
+    clave: "",
+    estado: "pendiente",
+    meta: "",
+    producciones: {},
+    existe: false,
+  });
+  const [isSaving, setIsSaving] = useState(false);
+  const [recargar, setRecargar] = useState(0);
+
+  const claveConsulta = JSON.stringify([data.fecha, data.turno]);
+  const tieneSeleccion = Boolean(data.fecha && data.turno);
+  const consultaLista =
+    tieneSeleccion &&
+    consulta.clave === claveConsulta &&
+    consulta.estado === "lista";
+  const errorConsulta =
+    tieneSeleccion &&
+    consulta.clave === claveConsulta &&
+    consulta.estado === "error";
+  const isLoading = tieneSeleccion && !consultaLista && !errorConsulta;
+  const existingRecord = consultaLista && consulta.existe;
+  const metaProduccionDia = consultaLista ? consulta.meta : "";
+  const produccionesDia = consultaLista ? consulta.producciones : {};
+  const bloquearEdicion = !consultaLista || isSaving;
+
+  // El padre conserva su interfaz original (onChange por campo).
+  // Las referencias evitan repetir la consulta cada vez que el padre renderiza.
+  const onChangeRef = useRef(onChange);
+  const clearFieldsRef = useRef(clearFieldsExceptFechaTurno);
+  const seleccionAnterior = useRef(null);
+  const omitirAvisoCarga = useRef(null);
+
+  useEffect(() => {
+    onChangeRef.current = onChange;
+    clearFieldsRef.current = clearFieldsExceptFechaTurno;
+  }, [onChange, clearFieldsExceptFechaTurno]);
 
   useEffect(() => {
     if (
@@ -63,39 +131,6 @@ function HeaderForm({
       setIsFechaSelected(false);
     }
   }, [data.fecha]);
-
-  const turnos = [
-    {
-      value: "TurnoMañana(6:00-14:00)",
-      label: "Turno Mañana (6:00 - 14:00)",
-      priority: 1,
-    },
-    {
-      value: "TurnoTarde(14:00-22:00)",
-      label: "Turno Tarde (14:00 - 22:00)",
-      priority: 2,
-    },
-    {
-      value: "TurnoNoche(22:00-06:00)",
-      label: "Turno Noche (22:00 - 06:00)",
-      priority: 3,
-    },
-    {
-      value: "TurnoAdministrativo(07:30-17:30)",
-      label: "Turno Administrativo (07:30 - 17:30)",
-      priority: 4,
-    },
-    {
-      value: "Turno12Horas(06:00-18:00)",
-      label: "Turno 12Horas (06:00 - 18:00)",
-      priority: 5,
-    },
-    {
-      value: "Turno12Horas(18:00-06:00)",
-      label: "Turno 12Horas (18:00 - 06:00)",
-      priority: 6,
-    },
-  ];
 
   const turnoSeleccionado = turnos.find(
     (turno) => turno.value === data.turno
@@ -122,82 +157,9 @@ function HeaderForm({
         ? 2
         : 0;
 
-  const getProduccionStorageKey = (
-    fecha,
-    grupo
-  ) => {
-    if (!fecha || !grupo) {
-      return null;
-    }
-
-    return `bitacora-produccion-${fecha}-grupo-${grupo}`;
-  };
-
-  useEffect(() => {
-    if (
-      !data.fecha ||
-      !data.turno ||
-      !grupoProduccion
-    ) {
-      setMetaProduccionDia("");
-      setProduccionesDia({});
-      return;
-    }
-
-    try {
-      const storageKey =
-        getProduccionStorageKey(
-          data.fecha,
-          grupoProduccion
-        );
-
-      const registroGuardado =
-        localStorage.getItem(storageKey);
-
-      if (!registroGuardado) {
-        setMetaProduccionDia("");
-        setProduccionesDia({});
-        return;
-      }
-
-      const registro =
-        JSON.parse(registroGuardado);
-
-      setMetaProduccionDia(
-        registro.metaProduccionDia !==
-          undefined
-          ? registro.metaProduccionDia
-          : ""
-      );
-
-      setProduccionesDia(
-        registro.producciones &&
-          typeof registro.producciones ===
-          "object"
-          ? registro.producciones
-          : {}
-      );
-    } catch (error) {
-      console.error(
-        "Error cargando información de producción:",
-        error
-      );
-
-      setMetaProduccionDia("");
-      setProduccionesDia({});
-    }
-  }, [
-    data.fecha,
-    data.turno,
-    grupoProduccion,
-  ]);
-
-  const produccionTurno =
-    data.turno &&
-      produccionesDia[data.turno] !==
-      undefined
-      ? produccionesDia[data.turno]
-      : "";
+  const produccionTurno = consultaLista
+    ? produccionesDia[data.turno] ?? ""
+    : "";
 
   const metaProduccionNumerica =
     Number(metaProduccionDia) || 0;
@@ -214,7 +176,7 @@ function HeaderForm({
 
   const produccionAcumuladaDia = turnos
     .filter((turno) => {
-      if (!prioridadTurno) {
+      if (!consultaLista || !prioridadTurno) {
         return false;
       }
 
@@ -258,45 +220,47 @@ function HeaderForm({
       : 0;
 
   useEffect(() => {
-    if (!grupoProduccion) {
+    if (!consultaLista || !grupoProduccion) {
       return;
     }
 
-    onChange(
+    onChangeRef.current(
       "grupoProduccion",
       grupoProduccion
     );
 
-    onChange(
+    onChangeRef.current(
       "metaProduccionDia",
       metaProduccionNumerica
     );
 
-    onChange(
+    onChangeRef.current(
       "produccionTurno",
       produccionTurnoNumerica
     );
 
-    onChange(
+    onChangeRef.current(
       "metaProduccionTurno",
       metaProduccionTurno
     );
 
-    onChange(
+    onChangeRef.current(
       "produccionAcumuladaDia",
       produccionAcumuladaDia
     );
 
-    onChange(
+    onChangeRef.current(
       "porcentajeCumplimientoTurno",
       porcentajeCumplimientoTurno
     );
 
-    onChange(
+    onChangeRef.current(
       "porcentajeCumplimientoDia",
       porcentajeCumplimientoDia
     );
   }, [
+    consultaLista,
+    claveConsulta,
     grupoProduccion,
     metaProduccionNumerica,
     produccionTurnoNumerica,
@@ -306,89 +270,38 @@ function HeaderForm({
     porcentajeCumplimientoDia,
   ]);
 
-  const handleMetaProduccionChange = (
-    event
-  ) => {
+  const handleMetaProduccionChange = (event) => {
+    if (bloquearEdicion || !puedeEditarMeta) return;
     const value = event.target.value;
-
-    setMetaProduccionDia(value);
-
     if (
-      !data.fecha ||
-      !grupoProduccion
-    ) {
-      return;
-    }
+      value !== "" &&
+      (!Number.isFinite(Number(value)) || Number(value) < 0)
+    ) return;
 
-    try {
-      const storageKey =
-        getProduccionStorageKey(
-          data.fecha,
-          grupoProduccion
-        );
-
-      const nuevoRegistro = {
-        metaProduccionDia: value,
-        producciones: produccionesDia,
-      };
-
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify(nuevoRegistro)
-      );
-    } catch (error) {
-      console.error(
-        "Error guardando meta de producción:",
-        error
-      );
-    }
+    setConsulta((prev) => {
+      if (prev.clave !== claveConsulta || prev.estado !== "lista") return prev;
+      return { ...prev, meta: value };
+    });
   };
 
-  const handleProduccionTurnoChange = (
-    event
-  ) => {
+  const handleProduccionTurnoChange = (event) => {
+    if (bloquearEdicion || !grupoProduccion) return;
     const value = event.target.value;
-
     if (
-      !data.fecha ||
-      !data.turno ||
-      !grupoProduccion
-    ) {
-      return;
-    }
+      value !== "" &&
+      (!Number.isFinite(Number(value)) || Number(value) < 0)
+    ) return;
 
-    const nuevasProducciones = {
-      ...produccionesDia,
-      [data.turno]: value,
-    };
-
-    setProduccionesDia(
-      nuevasProducciones
-    );
-
-    try {
-      const storageKey =
-        getProduccionStorageKey(
-          data.fecha,
-          grupoProduccion
-        );
-
-      const nuevoRegistro = {
-        metaProduccionDia,
-        producciones:
-          nuevasProducciones,
+    setConsulta((prev) => {
+      if (prev.clave !== claveConsulta || prev.estado !== "lista") return prev;
+      return {
+        ...prev,
+        producciones: {
+          ...prev.producciones,
+          [data.turno]: value,
+        },
       };
-
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify(nuevoRegistro)
-      );
-    } catch (error) {
-      console.error(
-        "Error guardando producción del turno:",
-        error
-      );
-    }
+    });
   };
 
   const formatearNumero = (numero) => {
@@ -568,94 +481,165 @@ function HeaderForm({
   ];
 
   useEffect(() => {
-    const fetchExistingData =
-      async () => {
-        if (
-          !data.fecha ||
-          !data.turno
-        ) {
-          return;
-        }
+    const fecha = data.fecha;
+    const turno = data.turno;
+    const clave = JSON.stringify([fecha, turno]);
 
-        setIsLoading(true);
+    // No arrastrar personal ni producción de una selección anterior.
+    if (seleccionAnterior.current !== clave) {
+      seleccionAnterior.current = clave;
+      clearFieldsRef.current();
+    }
 
-        try {
-          const response =
-            await axios.get(
-              "https://ambiocomserver.onrender.com/api/bitacora/getbyfechayturno",
-              {
-                params: {
-                  fecha: data.fecha,
-                  turno: data.turno,
-                },
+    setConsulta({
+      clave,
+      estado: fecha && turno ? "cargando" : "pendiente",
+      meta: "",
+      producciones: {},
+      existe: false,
+    });
+
+    if (!fecha || !turno) return;
+
+    const controller = new AbortController();
+    let vigente = true;
+
+    const fetchExistingData = async () => {
+      try {
+        // No se requiere una ruta nueva: consultar el turno actual y,
+        // si aplica, los anteriores de la misma jornada y grupo.
+        const turnosConsultar = grupoProduccion
+          ? turnos
+              .filter(({ priority }) =>
+                grupoProduccion === 1
+                  ? priority >= 1 && priority <= prioridadTurno
+                  : priority >= 5 && priority <= prioridadTurno
+              )
+              .map(({ value }) => value)
+          : [turno];
+
+        const resultados = await Promise.all(
+          turnosConsultar.map(async (turnoConsulta) => {
+            try {
+              const response = await axios.get(
+                "https://ambiocomserver.onrender.com/api/bitacora/getbyfechayturno",
+                {
+                  params: { fecha, turno: turnoConsulta },
+                  signal: controller.signal,
+                }
+              );
+
+              if (!Array.isArray(response.data)) {
+                throw new Error("Respuesta inválida al consultar la bitácora");
               }
-            );
 
-          if (
-            response.data &&
-            response.data.length > 0
-          ) {
-            const existing =
-              response.data[0];
+              return response.data;
+            } catch (error) {
+              if (controller.signal.aborted) throw error;
 
-            Object.keys(
-              existing
-            ).forEach((key) => {
+              // La ruta existente responde 404 cuando no hay documento.
+              // Solo ese 404 conocido representa un turno sin registrar.
               if (
-                key in data &&
-                existing[key] !==
-                data[key]
+                error.response?.status === 404 &&
+                String(error.response?.data?.message || "")
+                  .startsWith("No se encontraron datos para")
               ) {
-                onChange(
-                  key,
-                  existing[key]
-                );
+                return [];
               }
-            });
 
-            setExistingRecord(true);
+              // No ocultar errores reales de autenticación, rutas o servidor.
+              throw error;
+            }
+          })
+        );
 
-            setSnackbarMessage(
-              "Datos existentes cargados"
-            );
+        if (!vigente) return;
 
-            setSnackbarSeverity("info");
-            setSnackbarOpen(true);
-          } else {
-            setExistingRecord(false);
+        const registros = resultados.flat();
 
-            clearFieldsExceptFechaTurno();
+        const existing = registros.find((r) => r.turno === turno);
 
-            setSnackbarMessage(
-              "No hay datos registrados para esta fecha y turno."
-            );
+        // Recuperar el encabezado del turno, como en el formulario original.
+        const camposPersonal = [
+          "supervisor",
+          "op_destileria",
+          "op_caldera",
+          "op_aguas",
+          "aux_caldera",
+          "analista1",
+          "analista2",
+        ];
 
-            setSnackbarSeverity("info");
-            setSnackbarOpen(true);
-          }
-        } catch (err) {
-          setExistingRecord(false);
+        camposPersonal.forEach((campo) => {
+          onChangeRef.current(campo, existing?.[campo] ?? "");
+        });
 
-          clearFieldsExceptFechaTurno();
+        // Solo se consultaron documentos de este grupo hasta el turno actual.
+        const registrosGrupo = grupoProduccion ? registros : [];
 
+        // El primer turno establece la meta del día. Si todavía no existe,
+        // se acepta una meta positiva ya guardada en otro turno del grupo.
+        const primerTurnoGrupo = turnos.find(
+          ({ priority }) => priority === (grupoProduccion === 1 ? 1 : 5)
+        )?.value;
+
+        const referenciaMeta =
+          registrosGrupo.find((r) => r.turno === primerTurnoGrupo) ||
+          registrosGrupo.find((r) => Number(r.metaProduccionDia) > 0) ||
+          registrosGrupo[0];
+
+        const produccionesGuardadas = Object.fromEntries(
+          registrosGrupo.map((r) => [r.turno, r.produccionTurno ?? ""])
+        );
+
+        setConsulta({
+          clave,
+          estado: "lista",
+          meta: referenciaMeta?.metaProduccionDia ?? "",
+          producciones: produccionesGuardadas,
+          existe: Boolean(existing),
+        });
+
+        // No tapar el aviso de guardado exitoso con otro aviso de carga.
+        if (omitirAvisoCarga.current !== clave) {
           setSnackbarMessage(
-            "No hay datos registrados para esta fecha y turno."
+            existing
+              ? "Datos existentes cargados"
+              : "No hay datos registrados para esta fecha y turno."
           );
-
           setSnackbarSeverity("info");
           setSnackbarOpen(true);
-
-          console.error(
-            "Error al cargar datos existentes:",
-            err
-          );
-        } finally {
-          setIsLoading(false);
         }
-      };
+        omitirAvisoCarga.current = null;
+      } catch (error) {
+        if (!vigente || controller.signal.aborted) return;
+
+        console.error("Error al consultar datos de bitácora:", error);
+        omitirAvisoCarga.current = null;
+
+        setConsulta({
+          clave,
+          estado: "error",
+          meta: "",
+          producciones: {},
+          existe: false,
+        });
+
+        setSnackbarMessage(
+          "No fue posible consultar la información de la bitácora."
+        );
+        setSnackbarSeverity("error");
+        setSnackbarOpen(true);
+      }
+    };
 
     fetchExistingData();
-  }, [data.fecha, data.turno]);
+
+    return () => {
+      vigente = false;
+      controller.abort();
+    };
+  }, [data.fecha, data.turno, grupoProduccion, prioridadTurno, recargar]);
 
   const formatDateToLocalISO = (
     date
@@ -679,56 +663,66 @@ function HeaderForm({
   };
 
   const handleSave = async () => {
-    if (
-      !data.fecha ||
-      !data.turno
-    ) {
-      setSnackbarMessage(
-        "Fecha y Turno son obligatorios para guardar."
-      );
+    if (!data.fecha || !data.turno || !consultaLista || isSaving) return;
 
-      setSnackbarSeverity(
-        "warning"
-      );
-
-      setSnackbarOpen(true);
-
-      return;
-    }
+    setIsSaving(true);
 
     try {
-      const response =
-        await axios.post(
-          "https://ambiocomserver.onrender.com/api/bitacora/bitacorareplaceall",
-          [data]
-        );
+      const payload = { ...data, grupoProduccion };
+
+      if (grupoProduccion) {
+        // No confiar en indicadores posiblemente desactualizados del frontend.
+        // El controlador de bitácora los recalcula después del guardado.
+        delete payload.metaProduccionTurno;
+        delete payload.produccionAcumuladaDia;
+        delete payload.porcentajeCumplimientoTurno;
+        delete payload.porcentajeCumplimientoDia;
+
+        if (puedeEditarMeta && metaProduccionDia !== "") {
+          payload.metaProduccionDia = metaProduccionNumerica;
+        } else {
+          delete payload.metaProduccionDia;
+        }
+
+        if (produccionTurno !== "") {
+          payload.produccionTurno = produccionTurnoNumerica;
+        } else {
+          // Un campo vacío no debe borrar un dato guardado.
+          // Para registrar una producción real de cero, digitar 0.
+          delete payload.produccionTurno;
+        }
+      }
+
+      const response = await axios.post(
+        "https://ambiocomserver.onrender.com/api/bitacora/bitacorareplaceall",
+        [payload]
+      );
 
       if (
-        response.status === 200
+        response.status !== 200 ||
+        response.data?.fecha !== data.fecha ||
+        response.data?.turno !== data.turno
       ) {
-        setSnackbarMessage(
-          "Datos guardados correctamente"
-        );
-
-        setSnackbarSeverity(
-          "success"
-        );
-
-        setSnackbarOpen(true);
-        setExistingRecord(true);
+        throw new Error("No se pudo confirmar el registro guardado");
       }
+
+      setSnackbarMessage("Datos guardados correctamente");
+      setSnackbarSeverity("success");
+      setSnackbarOpen(true);
+
+      // Confirmar nuevamente los datos desde MongoDB.
+      omitirAvisoCarga.current = claveConsulta;
+      setConsulta((prev) => ({ ...prev, estado: "cargando" }));
+      setRecargar((prev) => prev + 1);
     } catch (error) {
       console.error(error);
-
       setSnackbarMessage(
-        "Error al guardar los datos"
+        error.response?.data?.message || "Error al guardar los datos"
       );
-
-      setSnackbarSeverity(
-        "error"
-      );
-
+      setSnackbarSeverity("error");
       setSnackbarOpen(true);
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -802,9 +796,7 @@ function HeaderForm({
               "select" ? (
               <FormControl
                 fullWidth
-                disabled={
-                  !isFechaSelected
-                }
+                disabled={!isFechaSelected || isSaving}
                 onClick={
                   handleBlockedFieldClick
                 }
@@ -853,6 +845,7 @@ function HeaderForm({
                 }
               >
                 <DatePicker
+                  disabled={isSaving}
                   label={
                     field.label
                   }
@@ -952,7 +945,7 @@ function HeaderForm({
                   false
                 }
                 disabled={
-                  !isFechaSelected
+                  !isFechaSelected || isSaving || (tieneSeleccion && !consultaLista)
                 }
               />
             ) : (
@@ -970,7 +963,7 @@ function HeaderForm({
                 }
                 fullWidth
                 disabled={
-                  !isFechaSelected
+                  !isFechaSelected || isSaving || (tieneSeleccion && !consultaLista)
                 }
                 onClick={
                   !isFechaSelected
@@ -1031,9 +1024,7 @@ function HeaderForm({
                     handleMetaProduccionChange
                   }
                   fullWidth
-                  disabled={
-                    !puedeEditarMeta
-                  }
+                  disabled={!puedeEditarMeta || bloquearEdicion}
                   inputProps={{
                     min: 0,
                     step: "any",
@@ -1061,6 +1052,7 @@ function HeaderForm({
                   onChange={
                     handleProduccionTurnoChange
                   }
+                  disabled={bloquearEdicion}
                   fullWidth
                   inputProps={{
                     min: 0,
@@ -1132,9 +1124,11 @@ function HeaderForm({
               >
                 <TextField
                   label="Producción acumulada día"
-                  value={formatearNumero(
-                    produccionAcumuladaDia
-                  )}
+                  value={
+                    consultaLista
+                      ? formatearNumero(produccionAcumuladaDia)
+                      : ""
+                  }
                   fullWidth
                   InputProps={{
                     readOnly: true,
@@ -1174,6 +1168,19 @@ function HeaderForm({
           </Box>
         )}
 
+      {errorConsulta && (
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" size="small" onClick={() => setRecargar((prev) => prev + 1)}>
+              Reintentar
+            </Button>
+          }
+        >
+          No fue posible consultar la información de la bitácora.
+        </Alert>
+      )}
+
       <Box
         sx={{
           display: "flex",
@@ -1188,13 +1195,19 @@ function HeaderForm({
           onClick={handleSave}
           disabled={
             !isFormValid ||
+            !consultaLista ||
             isLoading ||
+            isSaving ||
             !isFechaSelected
           }
         >
-          {existingRecord
-            ? "Actualizar información"
-            : "Guardar"}
+          {isSaving
+            ? "Guardando..."
+            : isLoading
+              ? "Consultando..."
+              : existingRecord
+                ? "Actualizar información"
+                : "Guardar"}
         </Button>
       </Box>
 
